@@ -10,6 +10,10 @@ on:
         description: 'Release tag to draft (e.g. v0.1.0 or v0.1.0-rc.1)'
         required: true
         type: string
+      nativebase_package_version:
+        description: NativeBase release asset version (blank uses runtime/nativebase.json)
+        required: false
+        type: string
 
 concurrency:
   group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
@@ -148,6 +152,7 @@ jobs:
         shell: pwsh
         env:
           BASE_VERSION: ${{ needs.prepare.outputs.base_version }}
+          NATIVEBASE_PACKAGE_VERSION: ${{ inputs.nativebase_package_version }}
         run: |
           $ErrorActionPreference = 'Stop'
           $platform = '${{ matrix.platform }}'
@@ -158,12 +163,13 @@ jobs:
           }
           $native = Get-Content -Raw runtime/nativebase.json | ConvertFrom-Json
           $sdk = Get-Content -Raw runtime/s2sdk.json | ConvertFrom-Json
-          $base = "$($native.repository)/releases/download/v$($native.version)"
+          $nativeVersion = if ($env:NATIVEBASE_PACKAGE_VERSION) { $env:NATIVEBASE_PACKAGE_VERSION } else { $native.version }
+          $base = "$($native.repository)/releases/download/v$nativeVersion"
           New-Item -ItemType Directory -Force .work/dependencies | Out-Null
-          foreach ($asset in @("imomoe-native-base-$($native.version)-$platform.zip", "s2sdk-fork-$($sdk.version)-$($sdk.commit.Substring(0,7))-$platform.zip")) {
+          foreach ($asset in @("imomoe-native-base-$nativeVersion-$platform.zip", "s2sdk-fork-$($sdk.version)-$($sdk.commit.Substring(0,7))-$platform.zip")) {
             Invoke-WebRequest "$base/$asset" -OutFile ".work/dependencies/$asset"
           }
-          python scripts/package.py --platform $platform --binary $binary --dependency-dir .work/dependencies --archive "dist/imomoe-admin-$($env:BASE_VERSION)-$platform.zip"
+          python scripts/package.py --platform $platform --binary $binary --dependency-dir .work/dependencies --nativebase-package-version $nativeVersion --archive "dist/imomoe-admin-$($env:BASE_VERSION)-$platform.zip"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v7.0.2

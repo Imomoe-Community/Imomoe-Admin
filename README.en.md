@@ -27,8 +27,8 @@
 | Component | Requirement & Notes |
 | :--- | :--- |
 | **Plugify Host** | `v3.1.0+` with Plugify Rust & Go language modules, PolyHook, Configs, and Translations. |
-| **S2SDK** | Pinned fork `3.5.2@86efb99` (SourceSDK `e4e7260`), with the official `v3.5.2` export ABI and no custom exports. |
-| **NativeBase** | `0.4.0` supplies `GetClientUserID` and `ForceRespawnClient`. Admin can be installed without FunRounds. |
+| **S2SDK** | Runtime minimum `3.5.2`. Reproducible candidate builds pin fork `3.5.2@86efb99` (SourceSDK `e4e7260`), with the official `v3.5.2` export ABI and no custom exports. |
+| **NativeBase** | Runtime minimum `0.4.0`; the consumed ABI is verified against both `0.4.0` and `0.5.0` packages. Admin can be installed without FunRounds. |
 | **Permissions** | `permissions >=1.3.1`, `translations >=1.1.0`, `permissions-connector-s2 >=1.0.1`, and `permissions-storage >=1.0.3`. |
 | **ServerFixes (Optional)** | When `sf_noclip_reset 1` is enabled, use a build containing `Imomoe-ServerFixes-CS2 main@67232f8`, which includes noclip ownership support. |
 | **Chat Prefix (Optional)** | [Imomoe Chat Prefix](https://github.com/Imomoe-Community/Imomoe-Chat-Prefix) (`imomoe_chat_prefix >=0.1.0`). When absent, rules, help, and scheduled announcements are sent unprefixed. |
@@ -46,7 +46,7 @@
 ### Installation
 
 1. Obtain the official [S2-Launcher 2.5.8](https://github.com/untrustedmodders/plugify-source2-launcher/releases/tag/v2.5.8) / [Plugify](https://github.com/untrustedmodders/plugify), [Rust module 1.3.0](https://github.com/untrustedmodders/plugify-module-rust/releases/tag/v1.3.0), [C++ module 2.4.5](https://github.com/untrustedmodders/plugify-module-cpp/releases/tag/v2.4.5), [PolyHook 2.5.9](https://github.com/untrustedmodders/plugify-plugin-polyhook/releases/tag/v2.5.9), [Configs 2.1.2](https://github.com/untrustedmodders/plugify-plugin-configs/releases/tag/v2.1.2). Install the Admin permissions dependencies separately: [Go module](https://github.com/untrustedmodders/plugify-module-golang/releases), [Permissions](https://github.com/untrustedmodders/plugify-plugin-permissions/releases), [Translations 1.1.0+](https://github.com/untrustedmodders/plugify-plugin-translations/releases), [permissions-connector-s2 1.0.1+](https://github.com/fr0nch/permissions-connector-s2/releases), [permissions-storage 1.0.3+](https://github.com/fr0nch/permissions-storage/releases). Use both official permissions packages as-is on Linux. For a Windows rebuild, keep the official manifests and resources and replace only the libraries as described above.
-2. Stop the server. Install the matching-platform `s2sdk-fork-3.5.2-86efb99-<platform>.zip` and `imomoe-native-base-0.4.0-<platform>.zip`, then copy the Admin ZIP's `game/` tree into the server root. The Admin ZIP does not supply the shared plugins or permissions components.
+2. Stop the server. Install platform-matched S2SDK and NativeBase builds that meet the minimums above; the Admin ZIP does not supply the shared plugins or permissions components. Check new candidates with `scripts/package.py --dependency-dir` against the actual ZIP versions and consumed ABI.
 3. If FunRounds already uses this exact pair, install only Admin and any missing permissions components. Before switching pairs, make sure existing consumers support the new pair and move any superseded same-name SDK or old `funrounds_native` out of the plugin scan path. Avoid running `mamba update --all` over the pinned SDK.
 4. Keep existing Admin configuration, storage and announcements. On rollback, stop the server and remove only Admin if the other consumer still uses the shared dependencies. To return to the old provider, restore the entire previous consumer/SDK/provider/configuration set.
 

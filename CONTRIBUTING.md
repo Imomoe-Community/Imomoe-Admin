@@ -36,8 +36,8 @@ cargo build --release --workspace --locked
 推送 `main` 和以 `main` 为目标的 PR 在 Windows/Linux 运行以上门禁，无需下载共享 ZIP。
 The Windows/Linux gates run on pushes and PRs targeting `main` without downloading the shared ZIPs.
 
-经授权手动运行 CI 时，组包步骤从 [`runtime/nativebase.json`](runtime/nativebase.json) 选定的 NativeBase Release 下载两个 ZIP，并按 [`runtime/s2sdk.json`](runtime/s2sdk.json) 核对 SDK 来源；只上传 `admin-<platform>.zip`。本地已有共享 ZIP 时，用 `scripts/package.py --dependency-dir` 指向其目录。手动 CI 要等两个平台的 Release 资产均可下载；NativeBase 的 Actions artifacts 不会自动出现在该地址。
-An approved manual CI run reads the package pins from `runtime/nativebase.json` and `runtime/s2sdk.json`, downloads both ZIPs from the selected NativeBase Release, and uploads only `admin-<platform>.zip`. To validate local provider builds, pass their shared ZIP directory to `scripts/package.py --dependency-dir`. Both platforms' Release assets must be available first; NativeBase's Actions artifacts do not appear there automatically.
+经授权手动运行 CI 时，组包步骤默认从 `runtime/nativebase.json` 选择 NativeBase Release；如选用另一候选，显式传 `nativebase_package_version`。本地相同目录用 `scripts/package.py --dependency-dir <dir> --nativebase-package-version <version>`。两者都按所选版本、Admin 消费 ABI，以及 `runtime/s2sdk.json` 的完整 SDK 来源核验。NativeBase Release 资产仍由选定版本标签确定，只上传 `admin-<platform>.zip`。
+An approved CI run defaults to the NativeBase Release in `runtime/nativebase.json`; explicitly set `nativebase_package_version` for another candidate. Use `scripts/package.py --dependency-dir <dir> --nativebase-package-version <version>` with the same ZIPs locally. Both paths verify the selected provider version and Admin-consumed ABI, plus the full SDK source identity in `runtime/s2sdk.json`. The release tag selects the NativeBase source; only `admin-<platform>.zip` is uploaded.
 
 ---
 

@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      nativebase_package_version:
+        description: NativeBase release asset version (blank uses runtime/nativebase.json)
+        required: false
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -50,6 +55,9 @@ jobs:
       - name: Run unit tests
         run: cargo test --workspace --locked
 
+      - name: Test selected dependency-package verification
+        run: python -B -m unittest discover -s scripts/tests -v
+
       - name: Validate bundled JSONC against local schemas
         shell: pwsh
         run: ./scripts/validate-config.ps1
@@ -77,12 +85,15 @@ jobs:
           }
           $native = Get-Content -Raw runtime/nativebase.json | ConvertFrom-Json
           $sdk = Get-Content -Raw runtime/s2sdk.json | ConvertFrom-Json
-          $base = "$($native.repository)/releases/download/v$($native.version)"
+          $nativeVersion = if ($env:NATIVEBASE_PACKAGE_VERSION) { $env:NATIVEBASE_PACKAGE_VERSION } else { $native.version }
+          $base = "$($native.repository)/releases/download/v$nativeVersion"
           New-Item -ItemType Directory -Force .work/dependencies | Out-Null
-          foreach ($asset in @("imomoe-native-base-$($native.version)-$platform.zip", "s2sdk-fork-$($sdk.version)-$($sdk.commit.Substring(0,7))-$platform.zip")) {
+          foreach ($asset in @("imomoe-native-base-$nativeVersion-$platform.zip", "s2sdk-fork-$($sdk.version)-$($sdk.commit.Substring(0,7))-$platform.zip")) {
             Invoke-WebRequest "$base/$asset" -OutFile ".work/dependencies/$asset"
           }
-          python scripts/package.py --platform $platform --binary $binary --dependency-dir .work/dependencies --archive "dist/admin-$platform.zip"
+          python scripts/package.py --platform $platform --binary $binary --dependency-dir .work/dependencies --nativebase-package-version $nativeVersion --archive "dist/admin-$platform.zip"
+        env:
+          NATIVEBASE_PACKAGE_VERSION: ${{ inputs.nativebase_package_version }}
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
