@@ -31,6 +31,7 @@
     "needs_steam",
     "default_reason",
     "done",
+    "respawn_requested",
     "moderation",
     "report_prefix",
     "admin_prefix",
@@ -155,6 +156,10 @@
       "minLength": 1
     },
     "done": {
+      "type": "string",
+      "minLength": 1
+    },
+    "respawn_requested": {
       "type": "string",
       "minLength": 1
     },

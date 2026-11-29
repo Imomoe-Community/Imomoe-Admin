@@ -28,6 +28,7 @@
   "needs_steam": "没有通过认证的 Steam 账号：",
   "default_reason": "管理员处罚",
   "done": "已执行：",
+  "respawn_requested": "已请求复活：",
   "moderation": "[管理]",
   "report_prefix": "[举报]",
   "admin_prefix": "[管理内聊]",

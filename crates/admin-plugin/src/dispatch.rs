@@ -626,7 +626,12 @@ fn dispatch(
             }
         };
         if changed {
-            success(state, actor, cmd.name, &p.name);
+            if cmd.name == "respawn" {
+                state.reply(actor, "respawn_requested", &p.name);
+                state.audit(actor, "respawn_requested", &p.name);
+            } else {
+                success(state, actor, cmd.name, &p.name);
+            }
         } else {
             state.reply(actor, "no_change", &p.name);
         }

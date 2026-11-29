@@ -218,6 +218,7 @@ unsafe extern "C" fn set_origin(slot: i32, pos: &Vec3) {
 unsafe extern "C" fn respawn(slot: i32) {
     world(|w| w.respawned.push(slot));
 }
+unsafe extern "C" fn respawn_noop(_: i32) {}
 unsafe extern "C" fn server_command(command: &Str) {
     world(|w| w.commands.push(command.as_str().into()));
 }
@@ -801,7 +802,7 @@ fn exported_kick_notification_and_noclip_route_only_to_expected_recipients() {
 
 #[test]
 fn rescue_and_match_commands_check_player_state_and_deliver_fixed_engine_actions() {
-    let _session = Session::start();
+    let session = Session::start();
     world(|w| {
         w.alive[1] = false;
         w.origin[2] = Vec3::new(10.0, 20.0, 30.0);
@@ -816,6 +817,30 @@ fn rescue_and_match_commands_check_player_state_and_deliver_fixed_engine_actions
     run(Actor::Console, "imomoe_respawn #slot:2");
     run(Actor::Console, "imomoe_respawn #slot:1");
     assert_eq!(world(|w| std::mem::take(&mut w.respawned)), [1]);
+    unsafe {
+        admin::imomoe_native_base::__imomoe_native_base_ForceRespawnClient = Some(respawn_noop);
+    }
+    run(Actor::Console, "imomoe_respawn #slot:1");
+    unsafe {
+        admin::imomoe_native_base::__imomoe_native_base_ForceRespawnClient = Some(respawn);
+    }
+    let output = messages();
+    assert!(
+        output
+            .iter()
+            .any(|(_, message)| message == &format!("Respawn requested: {DEPUTY}")),
+        "{}",
+        output
+            .iter()
+            .map(|(_, message)| message.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ")
+    );
+    let audit = fs::read_to_string(session.dir.path().join("data/audit.log")).unwrap();
+    assert!(audit.lines().any(|line| {
+        let entry: serde_json::Value = serde_json::from_str(line).unwrap();
+        entry["command"] == "respawn_requested" && entry["target"] == DEPUTY
+    }));
     run(Actor::Console, "imomoe_team #slot:2 spec");
     run(Actor::Console, "imomoe_swap #slot:2");
     assert_eq!(world(|w| w.teams[2]), CSTeam::Spectator);

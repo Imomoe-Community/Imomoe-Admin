@@ -28,6 +28,7 @@
   "needs_steam": "No authenticated Steam account:",
   "default_reason": "Administrator action",
   "done": "Applied:",
+  "respawn_requested": "Respawn requested:",
   "moderation": "[Admin]",
   "report_prefix": "[Report]",
   "admin_prefix": "[Admin chat]",
