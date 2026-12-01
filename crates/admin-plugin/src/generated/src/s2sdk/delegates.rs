@@ -15,6 +15,9 @@ pub type ConCommandCallback = unsafe extern "C" fn(i32, ConCommandContext, &Arr<
 #[allow(unused)]
 pub type EventCallback = unsafe extern "C" fn(&Str, usize, bool) -> ResultType;
 
+#[allow(unused)]
+pub type MenuHandlerCallback = unsafe extern "C" fn(MenuId, MenuAction, i32, i32);
+
 /// Called when a client is entering the game.
 #[allow(unused)]
 pub type OnClientPutInServerCallback = unsafe extern "C" fn(i32);

@@ -108,7 +108,7 @@ flowchart TD
 在 `imomoe_admin.pplugin` 中导出跨插件方法：
 - **状态查询**：`IsClientMuted(slot) -> bool`、`IsClientGagged(slot) -> bool`、`IsAdminHidden(slot) -> bool`
 - **免疫与目标辅助**：`CanTarget(actorSlot, targetSlot) -> bool`
-- **处罚代理**：`KickClient(slot, reason)`、`ApplyBan(actorSlot, targetSlot, minutes, reason)`、`ApplyMute(actorSlot, targetSlot, minutes, reason)`
+- **处罚代理**：`KickClient(slot, reason)`、`ApplyBan(actorSlot, targetSlot, minutes, reason)`、`ApplyMute(actorSlot, targetSlot, minutes, reason)`、`ApplyGag(actorSlot, targetSlot, minutes, reason)`
 - **管理通知**：`NotifyAdmins(message)`
 - **ServerFixes 协同**：`OwnsClientNoclip(slot, pawnHandle) -> bool`，只对 Admin 仍持有的完整 pawn handle 返回 true。
 
@@ -120,9 +120,7 @@ flowchart TD
 
 1. **S2SDK（最低 3.5.2）**：[构建锁](../runtime/s2sdk.json)固定验收用的 fork 和 SourceSDK 提交；替换运行时按 Admin 实际使用的接口校验 ABI。`KickClient` 用原生原因码断连，消息用于服务端诊断；`GetClientListening` / `SetClientListening` 读写听者与发言者之间的语音覆盖；`ServerCommand` 执行固定的对局控制命令。
 2. **NativeBase（最低 0.4.0）**：`GetClientUserID` 供 `#userid:` 查找真实引擎 ID；`ForceRespawnClient` 供复活命令使用。候选版本是否可用由实际包的消费 ABI 验收确定。
-3. **二期菜单实验所需**：
-   - `CCSCustomHudLayout` 布局下发、每玩家覆写及 Panel 状态更新接口；
-   - `SetInputCaptureEnabled(slot, enabled)` 与 `CS_UM_CustomHudClicked` 点击回调桥接。
+3. **鼠标菜单**：Admin 持有 S2SDK 的动作与目标菜单句柄；NativeBase 0.6.0+ 注册 `custom_hud`，负责显示编译布局、过滤旧页点击及释放鼠标捕获。只有玩家确认客户端已挂载 UI Addon 后才使用该后端；后端不可用时走原数字菜单。
 
 #### 3.2 与 `Imomoe-ServerFixes-CS2` 的协同约定
 
@@ -139,7 +137,7 @@ flowchart TD
    - 建立 `Imomoe-Admin` Rust Core/Adapter 工程，实现 `plugify-plugin-permissions` 接入、目标选择器、`PunishmentStore`（SQLite + 文件降级）、上述全部一期命令与跨插件 API；
    - 完成双端构建、单元测试及隔离服[双人客户端验收](ACCEPTANCE.md#最后集中验收真实客户端)。
    - 已实现[管理文字菜单](../README.md#常用操作与目标选择--usage--target-resolution)：玩家在聊天中输入数字选择动作和目标，沿用对应命令的权限与免疫。通用玩家菜单不依赖 Admin。
-2. **Phase 2（待定的鼠标菜单实验）**：若启用 `custom_hud_layout`，引擎桥接归 NativeBase；打开菜单的插件负责在死亡、断线、换图和卸载时释放输入。
+2. **Phase 2（管理鼠标菜单）**：同一套动作、目标快照、权限和免疫校验支持鼠标与数字交互。Admin 在退出时销毁 SDK 菜单；NativeBase 在后台关闭或租约失效时释放输入。
 3. **Phase 3+（独立扩展，按需启动）**：
    - 先建 `Imomoe-VoteManager`，再建 `Imomoe-MapManager`；
    - FunRounds 已可直接使用 `permissions` 检查管理命令；需要执行管理动作时，再考虑接入 Admin API。
@@ -206,7 +204,7 @@ Shared across all commands in pure Rust core:
 Exported in `imomoe_admin.pplugin`:
 - `IsClientMuted(slot) -> bool`, `IsClientGagged(slot) -> bool`, `IsAdminHidden(slot) -> bool`
 - `CanTarget(actorSlot, targetSlot) -> bool`
-- `KickClient(slot, reason)`, `ApplyBan(actorSlot, targetSlot, minutes, reason) -> bool`, `ApplyMute(actorSlot, targetSlot, minutes, reason) -> bool`
+- `KickClient(slot, reason)`, `ApplyBan(actorSlot, targetSlot, minutes, reason) -> bool`, `ApplyMute(actorSlot, targetSlot, minutes, reason) -> bool`, `ApplyGag(actorSlot, targetSlot, minutes, reason) -> bool`
 - `NotifyAdmins(message)`
 - `OwnsClientNoclip(slot, pawnHandle) -> bool`
 
@@ -225,5 +223,5 @@ Exported in `imomoe_admin.pplugin`:
 ### 4. Roadmap
 
 1. **Phase 1**: Core moderation, `permissions` integration, SQLite/file stores, the [moderation text menu](../README.en.md#usage--target-resolution), dual-platform builds, and [two-client live acceptance](ACCEPTANCE.md#final-multi-client-acceptance-checklist). General player menus work independently of Admin.
-2. **Phase 2 (deferred)**: A mouse-menu experiment using `custom_hud_layout`. NativeBase owns the engine bridge; the plugin that opens a menu owns input release on death, disconnect, map change and unload.
+2. **Phase 2**: The mouse menu uses the same actions, target snapshots, permission checks and immunity as digits. Admin owns the S2SDK menus. NativeBase 0.6.0+ owns the compiled HUD, page-specific clicks and input capture. Players confirm the UI addon before opening the mouse menu; the existing digit route remains available without it.
 3. **Phase 3+**: Standalone `Imomoe-VoteManager` and `Imomoe-MapManager`. FunRounds already checks command permissions directly through `permissions`; using Admin to execute moderation actions remains optional.

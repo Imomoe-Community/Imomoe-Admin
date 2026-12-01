@@ -1,0 +1,15 @@
+{
+  "name": "imomoe_native_base",
+  "version": "0.6.0",
+  "methods": [
+    {
+      "name": "RefreshCustomHudMenu",
+      "funcName": "RefreshCustomHudMenu",
+      "paramTypes": [
+        { "name": "slot", "type": "int32" },
+        { "name": "menuId", "type": "uint32" }
+      ],
+      "retType": { "type": "bool" }
+    }
+  ]
+}

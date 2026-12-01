@@ -1,3 +1,4 @@
+use crate::menu_config::Menu;
 use imomoe_admin_core::punishment::Duration;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use std::{
@@ -22,6 +23,8 @@ pub struct Admin {
     #[serde(default, rename = "$schema")]
     _schema: String,
     pub storage: Storage,
+    #[serde(default)]
+    pub menu: Menu,
     pub default_ban: String,
     pub default_comms: String,
     #[serde(deserialize_with = "unique_strings")]

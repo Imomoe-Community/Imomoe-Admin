@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/untrustedmodders/plugify/refs/tags/v3.1.0/schemas/plugin.schema.json",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "name": "imomoe_admin",
   "description": "CS2 server moderation and community commands",
   "entry": "bin/imomoe_admin",
@@ -133,6 +133,32 @@
     {
       "name": "ApplyMute",
       "funcName": "ApplyMute",
+      "paramTypes": [
+        {
+          "name": "actorSlot",
+          "type": "int32"
+        },
+        {
+          "name": "targetSlot",
+          "type": "int32"
+        },
+        {
+          "name": "minutes",
+          "type": "int32"
+        },
+        {
+          "name": "reason",
+          "type": "string",
+          "ref": true
+        }
+      ],
+      "retType": {
+        "type": "bool"
+      }
+    },
+    {
+      "name": "ApplyGag",
+      "funcName": "ApplyGag",
       "paramTypes": [
         {
           "name": "actorSlot",

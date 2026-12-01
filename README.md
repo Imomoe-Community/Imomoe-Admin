@@ -86,7 +86,8 @@ Sniper 容器内不能联网时，在联网主机用同一脚本的 `-DownloadOn
 
 全部 35 条控制台命令、聊天别名与默认权限节点见 [一期命令矩阵](docs/SPEC.md#24-一期命令矩阵控制台统一-imomoe_-前缀) / See the [Phase 1 Command Matrix](docs/SPEC.md#24-一期命令矩阵控制台统一-imomoe_-前缀) for all 35 commands and permission nodes:
 
-- **文字菜单 / Text Menu**：在游戏聊天中输入 `!admin`（或在游戏控制台输入 `imomoe_admin`）。在聊天中输入菜单标出的数字，先选动作再选玩家；`0` 返回或退出。不需要 Addon，执行时沿用命令的权限、免疫和默认参数。<br><sub><sup>Open with `!admin` in chat or `imomoe_admin` in the game console. Type the shown digits in chat to choose an action and player; `0` goes back or exits. No addon required; actions keep their command permissions, immunity and defaults.</sup></sub>
+- **管理菜单 / Admin Menu**：用 `!admin`（或游戏控制台 `imomoe_admin`）打开，先选动作，再选玩家。未加载 UI Addon 时，直接在聊天里按提示输入数字；`0` 返回或退出。<br><sub><sup>Open with `!admin` or `imomoe_admin`, then choose an action and player. Without the UI addon, type the shown digits in chat; `0` goes back or exits.</sup></sub>
+- **鼠标菜单 / Mouse Menu**：服务端安装 NativeBase 0.6.0+ 并挂载[通用 UI Addon](ui-addon/README.md)。客户端挂载同一份编译资源后输入 `!admin hud`，之后同一次连接、同一张图内用 `!admin` 即可。用 `!admin chat` 切回数字；服主可用 `menu.backend: "chat"` 始终使用数字。默认 `"auto"` 在玩家未确认或后端不可用时使用数字，两种菜单执行时均复核权限、免疫与目标身份。<br><sub><sup>With NativeBase 0.6.0+ and the UI addon loaded by the server and client, use `!admin hud` to enable mouse menus for this connection and map. Use `!admin chat` to return to digits. The server can require digits via `menu.backend: "chat"`; the default `"auto"` keeps digits until the client confirms and whenever the HUD backend is unavailable.</sup></sub>
 - **封禁与解封 / Bans & Unbans**：`imomoe_ban "player name" 2h <原因>` 封禁在线目标；`imomoe_addban <SteamID64> 7d <原因>` 录入离线封禁（省略时长使用默认值，`0` 表示永久）。对离线账号操作前会加载并比对 `permissions` 免疫度；客户端断连时显示 CS2 原生提示，管理员可用 `imomoe_banlist` 查询原因与到期时间。<br><sub><sup>`imomoe_ban` bans an online player and `imomoe_addban` records an offline SteamID64 ban (`0` = permanent). Offline targets also check `permissions` immunity; admins query reasons and expiry with `imomoe_banlist`.</sup></sub>
 - **通信管控与目标定位 / Comms & Selectors**：`!silence #slot:4 10m` 同时禁麦与禁言（需 `imomoe.admin.mute` 与 `imomoe.admin.gag`）。可用 `#userid:12` 精确匹配引擎 userid；裸 `#12` 同时匹配 slot 与 userid，若命中多个候选则拒绝执行。<br><sub><sup>`!silence #slot:4 10m` applies both mute and gag. Use `#userid:12` for an exact engine userid; bare `#12` rejects execution if both a slot and a userid match.</sup></sub>
 - **私聊与举报 / Admin Chat & Reports**：`!a <消息>` 或 `say_team @<消息>` 仅发送给拥有 `imomoe.admin.chat` 的在线管理；玩家通过 `say @<内容>` 或 `!report <内容>` 举报，消息不会留在公开聊天。<br><sub><sup>`!a` or `say_team @` reaches online admins with `imomoe.admin.chat`; player `say @` and `!report` never leak into public chat.</sup></sub>
@@ -104,7 +105,7 @@ Sniper 容器内不能联网时，在联网主机用同一脚本的 `-DownloadOn
 
 ### Plugify API
 
-调用方只能在游戏主线程调用 [imomoe_admin.pplugin](imomoe_admin.pplugin) 声明的 9 个导出方法 / Callers must invoke the 9 exported methods in [imomoe_admin.pplugin](imomoe_admin.pplugin) on the game thread only:
+只在游戏主线程调用 [imomoe_admin.pplugin](imomoe_admin.pplugin) 中的导出方法 / Call these exports on the game thread only:
 
 | 方法 / <sub><sup>Method</sup></sub> | 说明 / <sub><sup>Description</sup></sub> |
 | :--- | :--- |
@@ -115,6 +116,7 @@ Sniper 容器内不能联网时，在联网主机用同一脚本的 `-DownloadOn
 | `KickClient(slot, reason)` | 受信插件踢出执行接口；调用前须由调用方完成权限与免疫校验。<br><sub><sup>Trusted kick primitive; caller must enforce permissions and immunity beforehand.</sup></sub> |
 | `ApplyBan(actorSlot, targetSlot, minutes, reason)` | 按管理节点、免疫与自指规则执行封禁；`actorSlot = -1` 代表服务端，`minutes = 0` 表示永久。<br><sub><sup>Applies a ban enforcing permissions, immunity, and self-target rules (`-1` = server, `0` = permanent).</sup></sub> |
 | `ApplyMute(actorSlot, targetSlot, minutes, reason)` | 按管理节点、免疫与自指规则执行禁麦；`actorSlot = -1` 代表服务端，`minutes = 0` 表示永久。<br><sub><sup>Applies a mute enforcing permissions, immunity, and self-target rules (`-1` = server, `0` = permanent).</sup></sub> |
+| `ApplyGag(actorSlot, targetSlot, minutes, reason)` | 禁止目标使用文字聊天；复用禁言权限、免疫与自指规则，参数约定与 `ApplyMute` 一致。<br><sub><sup>Blocks the target's text chat using gag permission, immunity, and self-target rules. Arguments follow `ApplyMute`.</sup></sub> |
 | `NotifyAdmins(message)` | 向具备 `imomoe.admin.chat` 的在线管理员发送通知消息。<br><sub><sup>Broadcasts a notification to online admins holding `imomoe.admin.chat`.</sup></sub> |
 | `OwnsClientNoclip(slot, pawnHandle)` | 与 ServerFixes 协同，按当前完整 pawn handle 判定是否由 Admin 持有 `noclip`。<br><sub><sup>Returns `true` only when Admin currently owns `noclip` on that exact pawn handle.</sup></sub> |
 
@@ -129,6 +131,7 @@ Sniper 容器内不能联网时，在联网主机用同一脚本的 `-DownloadOn
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo run --locked -p imomoe-admin-plugin --example menu_schema -- --check
 pwsh -File ./scripts/validate-config.ps1
 cargo build --release --workspace --locked
 ```

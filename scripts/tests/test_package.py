@@ -31,7 +31,7 @@ class PackageDependencyTests(unittest.TestCase):
 
     def write_dependencies(
         self, nativebase_asset_version, provider_version=None, *, mismatched_method=False,
-        sdk_constraint="3.5.2",
+        sdk_constraint="3.5.2", hud=False,
     ):
         provider_version = provider_version or nativebase_asset_version
         nativebase = json.loads(json.dumps(self.nativebase_consumer))
@@ -39,6 +39,9 @@ class PackageDependencyTests(unittest.TestCase):
         next(item for item in nativebase["dependencies"] if item["name"] == "s2sdk")["constraints"] = sdk_constraint
         if mismatched_method:
             nativebase["methods"][0]["retType"]["type"] = "bool"
+        if hud:
+            manifest = json.loads((ROOT / "bindings/imomoe_native_base_hud.pplugin").read_bytes())
+            nativebase["methods"].extend(manifest["methods"])
         native_archive = self.dependencies / (
             f"imomoe-native-base-{nativebase_asset_version}-windows-x64.zip"
         )
@@ -62,7 +65,7 @@ class PackageDependencyTests(unittest.TestCase):
         for directory in ("runtime", "bindings"):
             (future_root / directory).mkdir(parents=True)
         shutil.copy2(ROOT / "imomoe_admin.pplugin", future_root / "imomoe_admin.pplugin")
-        for name in ("imomoe_native_base", "s2sdk"):
+        for name in ("imomoe_native_base", "imomoe_native_base_hud", "s2sdk"):
             shutil.copy2(ROOT / "bindings" / f"{name}.pplugin", future_root / "bindings" / f"{name}.pplugin")
         shutil.copy2(ROOT / "runtime/s2sdk.json", future_root / "runtime/s2sdk.json")
         nativebase_default = json.loads((ROOT / "runtime/nativebase.json").read_bytes())
@@ -82,6 +85,15 @@ class PackageDependencyTests(unittest.TestCase):
         package.verify_dependencies(
             self.dependencies, "windows-x64", nativebase_package_version="0.5.0"
         )
+
+    def test_hud_abi_is_required_only_in_hud_capable_provider_versions(self):
+        self.write_dependencies("0.5.1")
+        package.verify_dependencies(self.dependencies, "windows-x64", "0.5.1")
+        self.write_dependencies("0.6.0")
+        with self.assertRaisesRegex(ValueError, "ABI mismatch: methods RefreshCustomHudMenu"):
+            package.verify_dependencies(self.dependencies, "windows-x64", "0.6.0")
+        self.write_dependencies("0.6.0", hud=True)
+        package.verify_dependencies(self.dependencies, "windows-x64", "0.6.0")
 
     def test_manifest_version_must_match_the_selected_asset(self):
         self.write_dependencies("0.5.0", provider_version="0.4.0")
@@ -139,7 +151,7 @@ class PackageDependencyTests(unittest.TestCase):
         (root / "runtime").mkdir(parents=True, exist_ok=True)
         (root / "bindings").mkdir()
         (root / "imomoe_admin.pplugin").write_text(json.dumps(admin))
-        for name in ("imomoe_native_base", "s2sdk"):
+        for name in ("imomoe_native_base", "imomoe_native_base_hud", "s2sdk"):
             shutil.copy2(ROOT / "bindings" / f"{name}.pplugin", root / "bindings" / f"{name}.pplugin")
         for name in ("nativebase.json", "s2sdk.json"):
             shutil.copy2(ROOT / "runtime" / name, root / "runtime" / name)

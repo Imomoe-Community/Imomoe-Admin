@@ -60,7 +60,10 @@ jobs:
 
       - name: Validate bundled JSONC against local schemas
         shell: pwsh
-        run: ./scripts/validate-config.ps1
+        run: |
+          cargo run --locked -p imomoe-admin-plugin --example menu_schema -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/validate-config.ps1
 
       - name: Build release binary
         run: cargo build --release --workspace --locked

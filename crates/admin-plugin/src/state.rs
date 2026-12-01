@@ -78,6 +78,11 @@ impl State {
         if config.admin.storage != self.config.admin.storage {
             return Err("changing storage requires restarting the plugin".into());
         }
+        if config.admin.menu.backend == crate::menu_config::MenuBackend::Chat
+            && self.config.admin.menu.backend != crate::menu_config::MenuBackend::Chat
+        {
+            self.menus.force_chat();
+        }
         self.config = config;
         self.announcement_index = 0;
         self.announcement_time = Instant::now();

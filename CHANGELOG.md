@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.0]
+
+### 简体中文
+
+- `!admin` 支持 NativeBase 鼠标菜单。挂载 UI Addon 后用 `!admin hud` 启用；未确认或后端不可用时仍使用数字。
+- 导出 `ApplyGag`，供伴随插件按现有禁言权限、免疫和持久化规则处理文字聊天处罚。
+
+### English
+
+- `!admin` supports the NativeBase mouse menu. Use `!admin hud` after mounting the UI addon. Digits remain available without it.
+- Companion plugins can apply text-chat gags with `ApplyGag`, using the existing permission, immunity and persistence rules.
+
+---
+
 ## [0.1.1] - 2026-12-01
 
 ### 简体中文

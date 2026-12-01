@@ -21,7 +21,9 @@ $names = @{
         'SetClientHealth','ApplyAbsVelocityImpulseToClient','GetClientAbsOrigin','SetClientAbsOrigin',
         'GetEntityMoveType','SetEntityMoveType','IsValidEntHandle','FindConVar','IsConVarFlagSet',
         'GetConVarValue','SetConVarValue','ServerCommand','HookEvent','UnhookEvent',
-        'GetEventPlayerSlot'
+        'GetEventPlayerSlot','IsMenuTypeRegistered','CreateMenu','DestroyMenu','SetMenuPagination',
+        'SetMenuExitBackButton','AddMenuItem','SetMenuItemDisplay','SetMenuItemStyle',
+        'DisplayMenu','GetClientMenu','GetClientMenuOffset'
     )
     imomoe_native_base = @('GetClientUserID','ForceRespawnClient')
     permissions = @('HasPermission','CanAffectUser','LoadUser')
@@ -40,6 +42,8 @@ foreach ($name in 's2sdk','permissions','imomoe_native_base') {
     }
     $neededEnums = @((@($m.methods.paramTypes) + @($m.methods.retType) + @($m.prototypes.paramTypes) + @($m.prototypes.retType)) |
         Where-Object enum | ForEach-Object enum)
+    # MenuHandlerCallback's param is the absolute item index or a MenuCancelReason.
+    if ($name -eq 's2sdk') { $neededEnums += 'MenuCancelReason' }
     $m.enums = @($m.enums | Where-Object name -In $neededEnums)
     # Rust enums cannot declare multiple names for the same ABI discriminant.
     foreach ($enum in $m.enums) {

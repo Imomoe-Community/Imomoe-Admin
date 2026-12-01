@@ -3,7 +3,7 @@ use imomoe_admin_core::{
     command::COMMANDS,
     target::{Actor, Player, Team, individual_steam_id},
 };
-use plugify::Str;
+use plugify::{Str, StrView};
 use std::{collections::BTreeSet, sync::LazyLock};
 
 pub fn online(slot: i32) -> bool {
@@ -216,6 +216,25 @@ fn community_chat(mut recipients: impl Iterator<Item = i32>, text: &str) {
     }
 }
 
+type RefreshCustomHudMenu = unsafe extern "C" fn(i32, sdk::MenuId) -> bool;
+
+// The language module fills this storage only when the provider exports the
+// HUD enhancement. The two legacy NativeBase methods remain required.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub(crate) static mut __imomoe_native_base_RefreshCustomHudMenu: Option<RefreshCustomHudMenu> =
+    None;
+
+pub fn custom_hud_refresh() -> Option<RefreshCustomHudMenu> {
+    let view = |text: &str| StrView {
+        data: text.as_ptr(),
+        size: text.len(),
+    };
+    // The language module does not clear optional imports on provider unload.
+    unsafe { __imomoe_native_base_RefreshCustomHudMenu }
+        .filter(|_| plugify::is_loaded(view("imomoe_native_base"), view(">=0.6.0")))
+}
+
 pub fn require_bindings() -> Result<(), Box<dyn std::error::Error>> {
     macro_rules! require {
         ($module:ident: $($symbol:ident),+ $(,)?) => {
@@ -243,7 +262,11 @@ pub fn require_bindings() -> Result<(), Box<dyn std::error::Error>> {
         __s2sdk_SetClientAbsOrigin, __s2sdk_GetEntityMoveType, __s2sdk_SetEntityMoveType,
         __s2sdk_IsValidEntHandle, __s2sdk_FindConVar, __s2sdk_IsConVarFlagSet,
         __s2sdk_GetConVarValue, __s2sdk_SetConVarValue, __s2sdk_ServerCommand,
-        __s2sdk_HookEvent, __s2sdk_UnhookEvent, __s2sdk_GetEventPlayerSlot, __s2sdk_IsClientAuthorized
+        __s2sdk_HookEvent, __s2sdk_UnhookEvent, __s2sdk_GetEventPlayerSlot, __s2sdk_IsClientAuthorized,
+        __s2sdk_IsMenuTypeRegistered, __s2sdk_CreateMenu, __s2sdk_DestroyMenu,
+        __s2sdk_SetMenuPagination, __s2sdk_SetMenuExitBackButton, __s2sdk_AddMenuItem,
+        __s2sdk_SetMenuItemDisplay, __s2sdk_SetMenuItemStyle,
+        __s2sdk_DisplayMenu, __s2sdk_GetClientMenu, __s2sdk_GetClientMenuOffset
     );
     require!(native: __imomoe_native_base_GetClientUserID, __imomoe_native_base_ForceRespawnClient);
     require!(perm: __permissions_HasPermission, __permissions_CanAffectUser, __permissions_LoadUser);

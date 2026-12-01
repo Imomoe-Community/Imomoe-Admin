@@ -234,7 +234,11 @@ fn assert_config_cases(file: &str, key: &str, cases: &[(Option<serde_json::Value
     let tmp = tempfile::tempdir().unwrap();
     copy_config(tmp.path());
     let path = tmp.path().join(file);
-    let good: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let good: serde_json::Value = jsonc_parser::parse_to_serde_value(
+        &fs::read_to_string(&path).unwrap(),
+        &jsonc_parser::ParseOptions::default(),
+    )
+    .unwrap();
     for (value, error) in cases {
         let mut invalid = good.clone();
         if let Some(value) = value {
@@ -261,6 +265,14 @@ fn admin_config_rejects_unknown_missing_and_out_of_contract_values() {
         &[(Some(json!(true)), "unknown field")],
     );
     assert_config_cases("admin.jsonc", "hide_on_join", &[(None, "missing field")]);
+    assert_config_cases(
+        "admin.jsonc",
+        "menu",
+        &[
+            (Some(json!({"backend": "forced"})), "unknown variant"),
+            (Some(json!({"enabled": true})), "unknown field"),
+        ],
+    );
     assert_config_cases(
         "admin.jsonc",
         "$schema",
@@ -305,6 +317,25 @@ fn admin_config_rejects_unknown_missing_and_out_of_contract_values() {
             ),
             (Some(json!(["MP_FREEZETIME"])), "lowercase ConVar names"),
         ],
+    );
+}
+
+#[test]
+fn existing_config_without_menu_keeps_auto_with_no_mouse_confirmation() {
+    let tmp = tempfile::tempdir().unwrap();
+    copy_config(tmp.path());
+    let path = tmp.path().join("admin.jsonc");
+    let mut source: serde_json::Value = jsonc_parser::parse_to_serde_value(
+        &fs::read_to_string(&path).unwrap(),
+        &jsonc_parser::ParseOptions::default(),
+    )
+    .unwrap();
+    source.as_object_mut().unwrap().remove("menu");
+    fs::write(path, source.to_string()).unwrap();
+    let config = crate::config::Config::load(tmp.path()).unwrap();
+    assert_eq!(
+        config.admin.menu.backend,
+        crate::menu_config::MenuBackend::Auto
     );
 }
 

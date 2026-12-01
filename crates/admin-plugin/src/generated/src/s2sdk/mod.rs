@@ -12,6 +12,7 @@ pub mod entities;
 pub mod enums;
 pub mod events;
 pub mod listeners;
+pub mod menus;
 
 #[allow(unused_imports)]
 pub use aliases::*;
@@ -35,3 +36,5 @@ pub use enums::*;
 pub use events::*;
 #[allow(unused_imports)]
 pub use listeners::*;
+#[allow(unused_imports)]
+pub use menus::*;

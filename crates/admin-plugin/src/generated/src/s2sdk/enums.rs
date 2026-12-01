@@ -430,6 +430,27 @@ pub enum EventHookError {
 }
 vector_enum_traits!(EventHookError, i32);
 
+/// Action passed to a menu's handler callback.
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuAction {
+    Start = 0,
+    Select = 1,
+    Cancel = 2,
+    End = 3,
+}
+vector_enum_traits!(MenuAction, i32);
+
+/// Draw style for an individual menu item.
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuItemStyle {
+    Default = 0,
+    Disabled = 1,
+    Spacer = 2,
+}
+vector_enum_traits!(MenuItemStyle, i32);
+
 /// Ownership type for RAII wrappers
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ownership {

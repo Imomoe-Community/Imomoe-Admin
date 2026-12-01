@@ -51,6 +51,21 @@
         }
       ]
     },
+    "menu": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "default": "auto",
+          "description": "Auto uses the mouse only after the player confirms mounted UI assets with !admin hud.\nChat always uses digits.",
+          "enum": [
+            "auto",
+            "chat"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "default_ban": {
       "type": "string",
       "pattern": "^(0|[1-9][0-9]*[mhdw])(?![\\s\\S])",

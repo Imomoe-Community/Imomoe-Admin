@@ -14,6 +14,7 @@ Windows 与 Linux 双端执行标准门禁与离线配置校验（PowerShell `7.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo run --locked -p imomoe-admin-plugin --example menu_schema -- --check
 pwsh -File ./scripts/validate-config.ps1
 cargo build --release --workspace --locked
 ```
@@ -30,7 +31,7 @@ cargo build --release --workspace --locked
 
 在隔离服上使用 RCON 与 BOT 验证以下正常路径与安全边界：
 
-1. **SDK 与跨插件 ABI**：确认 `GetClientUserID` 与 `status` 一致、`GetClientListening` / `SetClientListening` 读写恢复正常、`ServerCommand` 可执行对局命令、`KickClient` 正常踢出 BOT；用独立消费插件核对 [`imomoe_admin.pplugin`](../imomoe_admin.pplugin) 全部 9 个导出接口及权限/免疫/边界返回值。
+1. **SDK 与跨插件 ABI**：确认 `GetClientUserID` 与 `status` 一致、`GetClientListening` / `SetClientListening` 读写恢复正常、`ServerCommand` 可执行对局命令、`KickClient` 正常踢出 BOT；用独立消费插件核对 [`imomoe_admin.pplugin`](../imomoe_admin.pplugin) 导出接口及权限/免疫/边界返回值。只授予禁麦权限的管理员必须无法调用 `ApplyGag`。
 2. **存储、分页与到期**：分别验证 SQLite（`data/imomoe_admin.db`）与文件驱动（`data/bans.json` / `data/comms.json`）的离线封禁、重启保留与解封；验证 8 条/页分页，以及短期封禁到期后自动移出有效列表且 SQLite 保留历史记录。
 3. **配置热重载与 ConVar 白名单**：确认缺词条、空词条或非法 JSONC 在 `imomoe_reload` / `!iareload` 时明确报错且保留当前生效配置，修复后可重载；确认 `sv_cheats` 与带 `Cheat` 标志的 ConVar 即使写入 `cvar_allowlist` 仍被拒绝读写，仅安全白名单项允许访问。
 4. **目标选择器与权限边界**：聊天优先用 `!admin` 数字菜单或无引号的 `#userid:N` 选人；核对两条路径都命中预期目标。聊天中的引号和尖括号选人不纳入 Phase 1 验收；控制台仍验证用双引号包住含空格昵称能命中预期目标。聊天 `!slap` 仍接受能唯一确定的无引号完整昵称；末尾数字既可能是昵称的一部分也可能是伤害值时，提示改用 `#userid:N`。模糊多候选昵称与高危指令群选（如 `@bots` / `@all`）被拒绝；确认离线免疫查询不覆盖账号已有昵称与最后到访时间，临时通配节点优先于永久拒绝并在到期后自动失效。
@@ -61,6 +62,7 @@ Run the standard Cargo gates and offline schema validation (PowerShell `7.5+`) o
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo run --locked -p imomoe-admin-plugin --example menu_schema -- --check
 pwsh -File ./scripts/validate-config.ps1
 cargo build --release --workspace --locked
 ```
@@ -77,7 +79,7 @@ Confirm the isolated test server meets these runtime prerequisites:
 
 Verify the following happy paths and safety boundaries on an isolated server via RCON and bots:
 
-1. **SDK & Cross-Plugin ABI**: Verify `GetClientUserID` matches `status`, voice listening overrides read back and restore cleanly, `ServerCommand` runs match controls, and `KickClient` disconnects bots; verify all 9 exports in [`imomoe_admin.pplugin`](../imomoe_admin.pplugin) and their permission/immunity boundaries from a standalone consumer plugin.
+1. **SDK & Cross-Plugin ABI**: Verify `GetClientUserID` matches `status`, voice listening overrides read back and restore cleanly, `ServerCommand` runs match controls, and `KickClient` disconnects bots; verify the exports in [`imomoe_admin.pplugin`](../imomoe_admin.pplugin) and their permission/immunity boundaries from a standalone consumer plugin. An admin with mute permission alone must not be able to call `ApplyGag`.
 2. **Storage, Pagination & Expiry**: Verify offline ban persistence across restart and unban on both SQLite (`data/imomoe_admin.db`) and file drivers (`data/bans.json` / `data/comms.json`); verify 8-entry pagination and automatic expiry leaving SQLite history intact.
 3. **Hot Reload & ConVar Allowlist**: Verify invalid JSONC or incomplete/empty translations fail `imomoe_reload` / `!iareload` without replacing the active config, and succeed once fixed; verify `sv_cheats` and `Cheat`-flagged ConVars are rejected even when listed in `cvar_allowlist`.
 4. **Target Selectors & Permissions**: In chat, prefer the `!admin` number menu or an unquoted `#userid:N`; verify both select the intended player. Quoted and angle-bracketed nicknames in chat are outside Phase 1 acceptance. In the console, still verify that double quotes around a nickname containing spaces select the intended player. Chat `!slap` still accepts an unquoted full nickname when the argument boundary is unambiguous; if a trailing number could be part of the name or the damage value, verify it asks for `#userid:N`. Verify that ambiguous substrings and high-risk group selectors (`@bots`, `@all`) are refused; verify offline immunity lookups preserve stored names/`lastvisit_at`, and temporary wildcards override permanent denies until expiry.

@@ -7,6 +7,7 @@ mod engine;
 #[path = "generated/src/imomoe_native_base/mod.rs"]
 mod imomoe_native_base;
 mod menu;
+mod menu_config;
 #[allow(dead_code, non_camel_case_types)]
 #[path = "generated/src/permissions/mod.rs"]
 mod permissions;
@@ -218,6 +219,7 @@ fn with_state<T>(run: impl FnOnce(&mut State) -> T) -> Option<T> {
                         state.cleanup_slot(slot);
                     }
                     Lifecycle::Death(slot) => {
+                        state.menus.close_hud(slot);
                         state.restore_movement(slot);
                     }
                     Lifecycle::Deleted(handle) => state.deleted(handle),
@@ -264,7 +266,7 @@ fn handle_console<'a>(actor: Actor, mut args: impl Iterator<Item = &'a str>) {
         return;
     };
     if action.eq_ignore_ascii_case("admin") {
-        with_state(|state| menu::open(state, actor));
+        with_state(|state| menu::open(state, actor, args.next()));
     } else if let Some(cmd) = lookup(action, false) {
         let args: Vec<_> = args.map(str::to_owned).collect();
         with_state(|state| dispatch::run(state, actor, cmd, &args));
@@ -292,7 +294,7 @@ unsafe extern "C" fn on_chat_trigger(
         let name = args.next();
         if name.is_some_and(|name| name.eq_ignore_ascii_case("admin")) {
             if let Some(actor) = actor(slot) {
-                with_state(|state| menu::open(state, actor));
+                with_state(|state| menu::open(state, actor, args.next()));
             }
             return ResultType::Stop;
         }
@@ -334,9 +336,10 @@ fn handle_say(slot: i32, name: &str, unquoted: &str) -> ResultType {
             return ResultType::Stop;
         }
         if let Some(input) = unquoted.strip_prefix(['!', '/']) {
-            let name = input.split_whitespace().next().unwrap_or_default();
+            let mut parts = input.split_whitespace();
+            let name = parts.next().unwrap_or_default();
             if name.eq_ignore_ascii_case("admin") {
-                menu::open(state, actor);
+                menu::open(state, actor, parts.next());
                 return ResultType::Stop;
             }
             if let Some(cmd) = lookup(name, true) {
@@ -406,9 +409,12 @@ unsafe extern "C" fn on_map_end() {
 
 unsafe extern "C" fn on_frame(simulating: bool, _: bool, _: bool) {
     boundary("frame", (), || {
-        if simulating {
-            with_state(State::frame);
-        }
+        with_state(|state| {
+            menu::frame(state);
+            if simulating {
+                state.frame();
+            }
+        });
     })
 }
 
@@ -492,6 +498,11 @@ pub extern "C" fn ApplyBan(actor_slot: i32, target_slot: i32, minutes: i32, reas
 #[unsafe(no_mangle)]
 pub extern "C" fn ApplyMute(actor_slot: i32, target_slot: i32, minutes: i32, reason: &Str) -> bool {
     apply(actor_slot, target_slot, minutes, reason, Kind::Mute)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ApplyGag(actor_slot: i32, target_slot: i32, minutes: i32, reason: &Str) -> bool {
+    apply(actor_slot, target_slot, minutes, reason, Kind::Gag)
 }
 
 #[unsafe(no_mangle)]

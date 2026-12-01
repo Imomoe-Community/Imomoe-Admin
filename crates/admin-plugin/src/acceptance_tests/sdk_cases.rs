@@ -2,7 +2,7 @@ use super::{ACCOUNT, PLAYER_BINDINGS, copy_config, not_in_game};
 use crate::{self as admin, dispatch, engine, permissions as perm, s2sdk as sdk, state::State};
 use imomoe_admin_core::{
     command::{lookup, words},
-    punishment::{Duration, Kind},
+    punishment::Kind,
     target::Actor,
 };
 use plugify::{Str, Vec3, string};
@@ -14,6 +14,8 @@ use std::{
 };
 
 use sdk::{CSTeam, ListenOverride, MoveType, NetworkDisconnectionReason as Reason};
+
+mod menu_cases;
 
 const OP: &str = "Lead Admin";
 const DEPUTY: &str = "Deputy Admin";
@@ -851,6 +853,7 @@ fn state_queries_and_exports_return_defaults_until_loaded() {
     assert!(!admin::CanTarget(-1, 0));
     assert!(!admin::ApplyBan(-1, 0, 5, &reason));
     assert!(!admin::ApplyMute(-1, 0, 5, &reason));
+    assert!(!admin::ApplyGag(-1, 0, 5, &reason));
     assert!(!admin::OwnsClientNoclip(0, PAWN));
     admin::KickClient(0, &reason);
     admin::NotifyAdmins(&reason);
@@ -871,6 +874,7 @@ fn exported_target_and_punishment_methods_enforce_actor_target_and_duration_boun
     for apply in [
         admin::ApplyBan as extern "C" fn(i32, i32, i32, &Str) -> bool,
         admin::ApplyMute,
+        admin::ApplyGag,
     ] {
         for (actor, target, duration) in [
             (-2, 2, 1),
@@ -894,30 +898,29 @@ fn exported_target_and_punishment_methods_enforce_actor_target_and_duration_boun
     assert!(!admin::IsClientMuted(CLIENTS));
     assert!(!admin::IsClientGagged(2));
     assert_eq!(world(|w| w.voice[0][2]), ListenOverride::Mute);
+    // This deputy has mute, but not gag. The lead can gag without changing voice.
+    assert!(!admin::ApplyGag(1, 2, 2, &reason));
+    assert!(admin::ApplyGag(0, 2, 2, &reason));
+    assert!(admin::IsClientGagged(2));
+    assert_eq!(world(|w| w.voice[0][2]), ListenOverride::Mute);
     assert!(admin::ApplyBan(-1, 2, 2, &reason));
     let kicked = world(|w| std::mem::take(&mut w.kicks));
     assert_eq!(kicked.len(), 1);
     assert_eq!((kicked[0].0, kicked[0].1), (2, Reason::RejectBanned));
     assert!(kicked[0].2.contains("test penalty"));
     admin::with_state(|state| {
-        state
-            .apply(
-                Actor::Console,
-                ACCOUNT + 2,
-                &[Kind::Gag],
-                Duration::parse("0").unwrap(),
-                "test gag",
-            )
-            .unwrap();
         let rows = state
             .store
             .active(ACCOUNT + 2, crate::state::now())
             .unwrap();
         let ban = rows.iter().find(|row| row.kind == Kind::Ban).unwrap();
         let mute = rows.iter().find(|row| row.kind == Kind::Mute).unwrap();
+        let gag = rows.iter().find(|row| row.kind == Kind::Gag).unwrap();
         assert_eq!(ban.expires_at.unwrap() - ban.created_at, 120);
         assert_eq!(mute.expires_at, None);
         assert_eq!(mute.actor, Some(ACCOUNT + 1));
+        assert_eq!(gag.expires_at.unwrap() - gag.created_at, 120);
+        assert_eq!(gag.actor, Some(ACCOUNT));
     })
     .unwrap();
     assert!(admin::IsClientGagged(2));

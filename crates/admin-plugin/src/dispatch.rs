@@ -3,7 +3,7 @@ use crate::{
     state::{self, Result, State},
 };
 use imomoe_admin_core::{
-    command::Command,
+    command::{Command, lookup},
     punishment::{Duration, Kind},
     target::{self, Actor, Player, Policy, TargetError, Team},
 };
@@ -793,12 +793,8 @@ pub fn imported_apply(
         return false;
     };
     let name = kind.key();
-    let node = if kind == Kind::Ban {
-        "imomoe.admin.ban"
-    } else {
-        "imomoe.admin.mute"
-    };
-    if !engine::allowed(actor, node)
+    let command = lookup(name, false).expect("punishment kind must name an online command");
+    if !authorized(actor, command)
         || !engine::can_affect(actor, Some(id), false)
         || actor == Actor::Player(slot) && !state.config.admin.allow_self.contains(name)
     {

@@ -1,0 +1,256 @@
+/* Imomoe UI Public Default Theme: Tactical Smoked Glass (CS2 Native)
+ * Left-docked for moderation & vote menus so the center crosshair stays clear.
+ * Add class "pos-center" on #MenuRoot for centered decision menus.
+ */
+
+.menu-screen
+{
+	width: 100%;
+	height: 100%;
+}
+
+.menu-card
+{
+	width: 392px;
+	max-width: 440px;
+	flow-children: down;
+	horizontal-align: left;
+	vertical-align: center;
+	margin-left: 42px;
+	padding: 18px 18px 16px 18px;
+	border: 1px solid #C4D6E82E;
+	border-top: 2px solid #E87A98FF;
+	border-radius: 8px;
+	background-color: gradient( linear, 0% 0%, 0% 100%, from( #10141AE8 ), to( #0B0E13F2 ) );
+	background-blur: gaussian( 6, 6, 1 );
+	box-shadow: #000000B0 0px 14px 36px 0px;
+	font-family: 'Noto Sans', Stratum2;
+	transition-property: opacity, transform;
+	transition-duration: 0.14s;
+	transition-timing-function: ease-out;
+}
+
+.menu-card.pos-center
+{
+	horizontal-align: center;
+	margin-left: 0px;
+}
+
+.menu-header,
+.menu-list
+{
+	width: 100%;
+	flow-children: down;
+}
+
+.menu-header
+{
+	padding-bottom: 11px;
+	margin-bottom: 10px;
+	border-bottom: 1px solid #C4D6E820;
+}
+
+.menu-title
+{
+	width: 100%;
+	color: #F1F5F9FF;
+	font-size: 21px;
+	font-weight: bold;
+	letter-spacing: 0.4px;
+	white-space: normal;
+}
+
+.menu-subtitle
+{
+	width: 100%;
+	color: #8C9AABFF;
+	font-size: 13px;
+	margin-top: 3px;
+	white-space: normal;
+}
+
+.menu-row,
+.menu-nav
+{
+	border: 1px solid #FFFFFF12;
+	background-color: #FFFFFF0B;
+	transition-property: background-color, border-color, transform;
+	transition-duration: 0.10s;
+	transition-timing-function: ease-out;
+}
+
+.menu-row
+{
+	width: 100%;
+	min-height: 38px;
+	margin-bottom: 5px;
+	padding: 7px 12px;
+	border-left: 2px solid #00000000;
+	border-radius: 5px;
+}
+
+.menu-row-text
+{
+	width: 100%;
+	vertical-align: center;
+	color: #E6EDF5FF;
+	font-size: 15px;
+	white-space: normal;
+}
+
+.menu-row:hover
+{
+	background-color: #E87A9826;
+	border-color: #E87A9860;
+	border-left: 2px solid #F08CA8FF;
+	sound: "UIPanorama.mainmenu_rollover";
+}
+
+.menu-row:active
+{
+	background-color: #E87A9840;
+	border-color: #F08CA8AA;
+	sound: "UIPanorama.generic_button_press";
+}
+
+.menu-row:hover .menu-row-text
+{
+	color: #FFFFFFFF;
+}
+
+.menu-row.selected
+{
+	background-color: #62C6D629;
+	border-color: #72D6E473;
+	border-left: 2px solid #72D6E4FF;
+}
+
+.menu-row.selected .menu-row-text
+{
+	color: #FFFFFFFF;
+	font-weight: bold;
+}
+
+.menu-row.selected:hover
+{
+	background-color: #62C6D640;
+	border-color: #9EEAF4CC;
+	border-left: 2px solid #9EEAF4FF;
+	sound: "UIPanorama.mainmenu_rollover";
+}
+
+.menu-row.disabled,
+.menu-row.disabled:hover,
+.menu-row.disabled:active,
+.menu-nav.disabled,
+.menu-nav.disabled:hover,
+.menu-nav.disabled:active
+{
+	background-color: #FFFFFF05;
+	border-color: #FFFFFF0A;
+	border-left: 2px solid #00000000;
+	sound: "";
+}
+
+.menu-row.disabled .menu-row-text,
+.menu-row.disabled:hover .menu-row-text,
+.menu-nav.disabled Label
+{
+	color: #647180FF;
+}
+
+.menu-row.spacer,
+.menu-row.spacer:hover,
+.menu-row.spacer:active
+{
+	min-height: 8px;
+	padding: 0px;
+	border: 0px solid #00000000;
+	background-color: #00000000;
+	sound: "";
+}
+
+.menu-row.spacer .menu-row-text
+{
+	visibility: collapse;
+}
+
+.menu-footer
+{
+	width: 100%;
+	height: 44px;
+	margin-top: 8px;
+	padding-top: 10px;
+	border-top: 1px solid #C4D6E820;
+}
+
+.menu-nav
+{
+	width: 31%;
+	height: 34px;
+	vertical-align: bottom;
+	border-radius: 5px;
+	background-color: #FFFFFF0D;
+	border: 1px solid #C4D6E822;
+}
+
+.menu-nav:hover
+{
+	background-color: #E87A982E;
+	border-color: #E87A987A;
+	sound: "UIPanorama.mainmenu_rollover";
+}
+
+.menu-nav:active
+{
+	background-color: #E87A9847;
+	sound: "UIPanorama.generic_button_press";
+}
+
+.menu-nav Label
+{
+	horizontal-align: center;
+	vertical-align: center;
+	color: #D8E2ECFF;
+	font-size: 14px;
+	font-weight: bold;
+}
+
+.menu-nav:hover Label
+{
+	color: #FFFFFFFF;
+}
+
+#Previous { horizontal-align: left; }
+#Next { horizontal-align: center; }
+
+#Close
+{
+	horizontal-align: right;
+	background-color: #D64E5C24;
+	border-color: #D64E5C52;
+}
+
+#Close Label
+{
+	color: #F3B5BCFF;
+}
+
+#Close:hover
+{
+	background-color: #D64E5C47;
+	border-color: #E86876CC;
+	sound: "UIPanorama.mainmenu_rollover";
+}
+
+#Close:hover Label
+{
+	color: #FFFFFFFF;
+}
+
+.menu-card.hidden,
+.menu-row.hidden,
+.menu-nav.hidden
+{
+	visibility: collapse;
+}

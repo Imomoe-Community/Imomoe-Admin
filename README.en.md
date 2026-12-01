@@ -61,7 +61,8 @@ python scripts/package.py --platform windows-x64 --binary target/release/imomoe_
 
 All 35 console commands, chat aliases, and default permission nodes are documented in [docs/SPEC.md](docs/SPEC.md#english):
 
-- **Text Menu**: Open with `!admin` in chat or `imomoe_admin` in the game console. Type the shown digits in chat to choose an action and player; `0` goes back or exits. No addon required; actions keep their command permissions, immunity and defaults.
+- **Admin Menu**: Open with `!admin` in chat or `imomoe_admin` in the game console. Choose an action, then a player. Without the UI addon, type the shown digits in chat; `0` goes back or exits.
+- **Mouse Menu**: With NativeBase 0.6.0+ and the [UI addon](ui-addon/README.md) loaded by both server and client, use `!admin hud` to enable mouse menus for this connection and map. Use `!admin chat` to return to digits. The server can require digits via `menu.backend: "chat"`; the default `"auto"` keeps digits until the client confirms and whenever the HUD backend is unavailable. Both backends recheck command permissions, immunity, and target identity before acting.
 - **Bans & Unbans**: `imomoe_ban "player name" 2h <reason>` bans an online target; `imomoe_addban <SteamID64> 7d <reason>` records an offline ban (`0` = permanent; omitted uses configured default). Offline actions also load and compare `permissions` immunity. Clients receive CS2 native disconnect prompts while admins inspect reasons and expiry via `imomoe_banlist`.
 - **Comms & Selectors**: `!silence #slot:4 10m` applies both voice mute and text gag (requires both `imomoe.admin.mute` and `imomoe.admin.gag`). Use `#userid:12` to target an exact engine userid; bare `#12` matches both slot and userid and refuses execution if ambiguous.
 - **Admin Chat & Reports**: `!a <message>` or `say_team @<message>` routes exclusively to online admins holding `imomoe.admin.chat`. Player `say @<message>` and `!report <message>` forward to online admins and log to `data/reports.log` without leaking into public chat.
@@ -79,7 +80,7 @@ All 35 console commands, chat aliases, and default permission nodes are document
 
 ### Plugify API
 
-Callers must invoke the 9 exported methods in [imomoe_admin.pplugin](imomoe_admin.pplugin) on the game thread only:
+Call the exports in [imomoe_admin.pplugin](imomoe_admin.pplugin) on the game thread only:
 
 | Method | Description |
 | :--- | :--- |
@@ -90,6 +91,7 @@ Callers must invoke the 9 exported methods in [imomoe_admin.pplugin](imomoe_admi
 | `KickClient(slot, reason)` | Trusted kick primitive; callers must verify permissions and immunity beforehand. |
 | `ApplyBan(actorSlot, targetSlot, minutes, reason)` | Applies a ban enforcing admin nodes, immunity, and self-target policy (`actorSlot = -1` for server, `0` = permanent). |
 | `ApplyMute(actorSlot, targetSlot, minutes, reason)` | Applies a mute enforcing admin nodes, immunity, and self-target policy (`actorSlot = -1` for server, `0` = permanent). |
+| `ApplyGag(actorSlot, targetSlot, minutes, reason)` | Blocks the target's text chat using gag permission, immunity, and self-target rules. Arguments follow `ApplyMute`. |
 | `NotifyAdmins(message)` | Sends a notification to online admins holding `imomoe.admin.chat`. |
 | `OwnsClientNoclip(slot, pawnHandle)` | Used by ServerFixes to verify whether Admin currently owns `noclip` on that exact full pawn handle. |
 
@@ -103,6 +105,7 @@ Uses Rust 2024 Edition with toolchain `1.100.0` in CI ([.github/workflows/ci.yml
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo run --locked -p imomoe-admin-plugin --example menu_schema -- --check
 pwsh -File ./scripts/validate-config.ps1
 cargo build --release --workspace --locked
 ```
