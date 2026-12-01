@@ -319,17 +319,13 @@ impl Drop for Session {
 }
 
 fn run(actor: Actor, command: &str) {
-    let (console, text) = command
-        .strip_prefix("imomoe_")
-        .map_or((false, &command[1..]), |cmd| (true, cmd));
-    let args = words(text).unwrap();
-    let cmd = lookup(&args[0], !console).unwrap();
-    let execute = if console {
-        dispatch::run
+    let args = words(command).unwrap();
+    if let Some(name) = args[0].strip_prefix(['!', '/']) {
+        let cmd = lookup(name, true).unwrap();
+        admin::with_state(|state| dispatch::run_chat(state, actor, cmd, &args[1..])).unwrap();
     } else {
-        dispatch::run_chat
-    };
-    admin::with_state(|state| execute(state, actor, cmd, &args[1..])).unwrap();
+        admin::handle_console(actor, args.iter().map(String::as_str));
+    }
 }
 
 fn messages() -> Vec<(i32, String)> {
@@ -337,8 +333,7 @@ fn messages() -> Vec<(i32, String)> {
 }
 
 fn say(slot: i32, text: &str) -> sdk::ResultType {
-    admin::with_state(|state| admin::handle_say(state, Actor::Player(slot), slot, "say", text))
-        .unwrap()
+    admin::handle_say(slot, "say", text)
 }
 
 fn panel(slot: i32) -> String {
@@ -365,7 +360,7 @@ fn text_menu_routes_paged_choices_per_player_and_runs_existing_actions() {
     assert!(world(|w| w.panels.is_empty()));
     assert_eq!(say(0, "!admin"), Stop);
     assert!(panel(0).contains("管理菜单") && panel(0).contains("9. 下一页"));
-    assert_eq!(say(1, "!admin"), Stop);
+    run(Actor::Player(1), "IMOMOE_ADMIN");
     let first = panel(1);
     assert!(first.contains("Mute voice") && !first.contains("Slap"));
     assert_eq!(say(1, "9"), Continue);
@@ -471,7 +466,7 @@ fn chat_slap_preserves_explicit_targets_and_resolves_full_unquoted_nicknames() {
         );
     }
     run(actor, "!slap Player With Spaces 9");
-    run(actor, r#"imomoe_slap "Player With Spaces" 2"#);
+    run(actor, r#"ImOmOe_SlAp "Player With Spaces" 2"#);
     assert_eq!(world(|w| w.slapped.clone()), [2; 7]);
     assert_eq!(world(|w| w.health), [100, 100, 89, 100]);
     let log = fs::read_to_string(session.dir.path().join("data/audit.log")).unwrap();
@@ -636,6 +631,31 @@ fn hidden_admin_leaves_public_list_and_attribution_but_stays_on_duty() {
     assert!(messages().contains(&(1, format!("[Admin] kick · {PLAYER}"))));
     run(Actor::Player(0), "!hide");
     assert!(!admin::IsAdminHidden(0));
+}
+
+#[test]
+fn private_team_chat_never_becomes_a_report_when_the_command_spelling_changes() {
+    let session = Session::start();
+    let reports = session.dir.path().join("data/reports.log");
+    assert_eq!(
+        admin::handle_say(1, "SaY_TeAm", "@ Keep My Case"),
+        sdk::ResultType::Stop
+    );
+    let message = format!("[Admin chat] {DEPUTY}: Keep My Case");
+    assert_eq!(messages(), [(0, message.clone()), (1, message)]);
+    assert_eq!(
+        admin::handle_say(2, "SAY_TEAM", "@ Private"),
+        sdk::ResultType::Stop
+    );
+    assert_eq!(messages(), [(2, "Permission denied.".into())]);
+    assert!(!reports.exists());
+
+    assert_eq!(
+        admin::handle_say(2, "SaY", "@ Report This"),
+        sdk::ResultType::Stop
+    );
+    let entry: serde_json::Value = serde_json::from_slice(&fs::read(reports).unwrap()).unwrap();
+    assert_eq!(entry["message"], "Report This");
 }
 
 #[test]

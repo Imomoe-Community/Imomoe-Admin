@@ -248,19 +248,27 @@ unsafe extern "C" fn on_console(
     args: &Arr<Str>,
 ) -> ResultType {
     boundary("command", ResultType::Stop, || {
-        let Some(actor) = actor(slot) else {
-            return ResultType::Stop;
-        };
-        let mut args = args.iter().map(|arg| arg.as_str());
-        let name = args.next().and_then(|name| name.strip_prefix("imomoe_"));
-        if name.is_some_and(|name| name.eq_ignore_ascii_case("admin")) {
-            with_state(|state| menu::open(state, actor));
-        } else if let Some(cmd) = name.and_then(|name| lookup(name, false)) {
-            let args: Vec<_> = args.map(str::to_owned).collect();
-            with_state(|state| dispatch::run(state, actor, cmd, &args));
+        if let Some(actor) = actor(slot) {
+            handle_console(actor, args.iter().map(Str::as_str));
         }
         ResultType::Stop
     })
+}
+
+fn handle_console<'a>(actor: Actor, mut args: impl Iterator<Item = &'a str>) {
+    let Some((_, action)) = args
+        .next()
+        .and_then(|name| name.split_once('_'))
+        .filter(|(prefix, _)| prefix.eq_ignore_ascii_case("imomoe"))
+    else {
+        return;
+    };
+    if action.eq_ignore_ascii_case("admin") {
+        with_state(|state| menu::open(state, actor));
+    } else if let Some(cmd) = lookup(action, false) {
+        let args: Vec<_> = args.map(str::to_owned).collect();
+        with_state(|state| dispatch::run(state, actor, cmd, &args));
+    }
 }
 
 fn chat_callback(name: &str) -> s2sdk::ConCommandCallback {
@@ -306,60 +314,56 @@ unsafe extern "C" fn on_say(slot: i32, _ctx: ConCommandContext, args: &Arr<Str>)
             return ResultType::Continue;
         };
         let text = args.collect::<Vec<_>>().join(" ");
-        let unquoted = text.trim();
-        if slot == -1 && private_input(name == "say_team", unquoted).is_none() {
-            return ResultType::Continue;
-        }
-        let Some(actor) = actor(slot) else {
-            return ResultType::Stop;
-        };
-        with_state(|state| handle_say(state, actor, slot, name, unquoted))
-            .unwrap_or(ResultType::Stop)
+        handle_say(slot, name, text.trim())
     })
 }
 
-fn handle_say(
-    state: &mut State,
-    actor: Actor,
-    slot: i32,
-    name: &str,
-    unquoted: &str,
-) -> ResultType {
-    if let Some((cmd, message)) = private_input(name == "say_team", unquoted) {
-        if let Some(cmd) = lookup(cmd, false) {
-            dispatch::run(state, actor, cmd, &[message.to_owned()]);
-        }
-        return ResultType::Stop;
+fn handle_say(slot: i32, name: &str, unquoted: &str) -> ResultType {
+    let private = private_input(name.eq_ignore_ascii_case("say_team"), unquoted);
+    if slot == -1 && private.is_none() {
+        return ResultType::Continue;
     }
-    if let Some(input) = unquoted.strip_prefix(['!', '/']) {
-        let name = input.split_whitespace().next().unwrap_or_default();
-        if name.eq_ignore_ascii_case("admin") {
-            menu::open(state, actor);
-            return ResultType::Stop;
-        }
-        if let Some(cmd) = lookup(name, true) {
-            match words(input) {
-                Some(args) => dispatch::run_chat(state, actor, cmd, &args[1..]),
-                None => state.reply(actor, "usage", &format!("!{} {}", cmd.chat, cmd.usage)),
+    let Some(actor) = actor(slot) else {
+        return ResultType::Stop;
+    };
+    with_state(|state| {
+        if let Some((cmd, message)) = private {
+            if let Some(cmd) = lookup(cmd, false) {
+                dispatch::run(state, actor, cmd, &[message.to_owned()]);
             }
             return ResultType::Stop;
         }
-    }
-    if menu::input(state, actor, unquoted) {
-        return ResultType::Stop;
-    }
-    match state.has(slot, Kind::Gag) {
-        Ok(false) => ResultType::Continue,
-        Ok(true) => {
-            state.reply(actor, "gagged", "");
-            ResultType::Stop
+        if let Some(input) = unquoted.strip_prefix(['!', '/']) {
+            let name = input.split_whitespace().next().unwrap_or_default();
+            if name.eq_ignore_ascii_case("admin") {
+                menu::open(state, actor);
+                return ResultType::Stop;
+            }
+            if let Some(cmd) = lookup(name, true) {
+                match words(input) {
+                    Some(args) => dispatch::run_chat(state, actor, cmd, &args[1..]),
+                    None => state.reply(actor, "usage", &format!("!{} {}", cmd.chat, cmd.usage)),
+                }
+                return ResultType::Stop;
+            }
         }
-        Err(error) => {
-            plugify::error!("imomoe_admin gag check: {}", error);
-            state.reply(actor, "failed", "");
-            ResultType::Stop
+        if menu::input(state, actor, unquoted) {
+            return ResultType::Stop;
         }
-    }
+        match state.has(slot, Kind::Gag) {
+            Ok(false) => ResultType::Continue,
+            Ok(true) => {
+                state.reply(actor, "gagged", "");
+                ResultType::Stop
+            }
+            Err(error) => {
+                plugify::error!("imomoe_admin gag check: {}", error);
+                state.reply(actor, "failed", "");
+                ResultType::Stop
+            }
+        }
+    })
+    .unwrap_or(ResultType::Stop)
 }
 
 unsafe extern "C" fn on_authenticated(slot: i32, steam_id: u64) {
