@@ -20,26 +20,38 @@ pub(crate) fn online_punishments(cmd: &Command) -> &'static [Kind] {
 }
 
 pub fn authorized(actor: Actor, cmd: &Command) -> bool {
-    cmd.permissions
-        .iter()
-        .all(|node| engine::allowed(actor, node))
+    cmd.permitted_by(|node| engine::allowed(actor, node))
+}
+
+enum Input<'a> {
+    Console,
+    Chat,
+    Menu(&'a Player),
 }
 
 pub fn run(state: &mut State, actor: Actor, cmd: &Command, args: &[String]) {
-    run_command(state, actor, cmd, args, false);
+    run_command(state, actor, cmd, args, Input::Console);
 }
 
 pub fn run_chat(state: &mut State, actor: Actor, cmd: &Command, args: &[String]) {
-    run_command(state, actor, cmd, args, true);
+    run_command(state, actor, cmd, args, Input::Chat);
 }
 
-fn run_command(state: &mut State, actor: Actor, cmd: &Command, args: &[String], chat: bool) {
+pub fn run_menu(state: &mut State, actor: Actor, cmd: &Command, target: &Player) {
+    let selector = target.steam_id.map_or_else(
+        || format!("#userid:{}", target.user_id),
+        |id| id.to_string(),
+    );
+    run_command(state, actor, cmd, &[selector], Input::Menu(target));
+}
+
+fn run_command(state: &mut State, actor: Actor, cmd: &Command, args: &[String], input: Input) {
     if !authorized(actor, cmd) {
         state.reply(actor, "denied", "");
         return;
     }
     let args = selector_args(cmd, args);
-    if let Err(error) = dispatch(state, actor, cmd, &args, chat) {
+    if let Err(error) = dispatch(state, actor, cmd, &args, input) {
         plugify::error!("imomoe_admin {}: {}", cmd.name, error);
         state.reply(actor, "failed", "");
     }
@@ -165,7 +177,7 @@ fn dispatch(
     actor: Actor,
     cmd: &Command,
     args: &[String],
-    chat: bool,
+    input: Input,
 ) -> Result<()> {
     let arg = |index: usize| args.get(index).map(String::as_str);
     let player_slot = match actor {
@@ -198,19 +210,13 @@ fn dispatch(
             if message.trim().is_empty() {
                 usage(state);
             } else if cmd.name == "adminchat" {
-                let who = player_slot.map_or_else(
-                    || "Console".into(),
-                    |slot| engine::clean(sdk::GetClientName(slot).as_str()),
-                );
+                let who = player_slot.map_or_else(|| "Console".into(), engine::player_name);
                 state.notify("admin_prefix", &format!("{who}: {message}"));
                 if actor == Actor::Console {
                     state.reply(actor, "sent", "");
                 }
-            } else if let Some(player) = engine::players()
-                .into_iter()
-                .find(|p| Some(p.slot) == player_slot)
-            {
-                let sent = state.report(&player, &message, std::time::Instant::now())?;
+            } else if let Some(slot) = player_slot {
+                let sent = state.report(slot, &message, std::time::Instant::now())?;
                 state.reply(actor, if sent { "sent" } else { "report_cooldown" }, "");
             } else {
                 state.reply(actor, "player_only", "");
@@ -220,28 +226,26 @@ fn dispatch(
         "admins" | "who" => {
             let privileged = cmd.name == "who";
             let mut count = 0;
-            for p in engine::players() {
-                let target = Actor::Player(p.slot);
-                if !state::is_op(target) || (!privileged && state.is_hidden(p.slot)) {
+            for slot in 0..sdk::GetMaxClients() {
+                let Some(id) = engine::account(slot) else {
+                    continue;
+                };
+                let hidden = state.hidden_preference(slot, id);
+                if !privileged && hidden {
                     continue;
                 }
+                let mut nodes = engine::admin_permissions(id).peekable();
+                if nodes.peek().is_none() {
+                    continue;
+                }
+                let name = engine::player_name(slot);
                 count += 1;
                 if privileged {
-                    let mut nodes: Vec<_> = imomoe_admin_core::command::COMMANDS
-                        .iter()
-                        .flat_map(|cmd| cmd.permissions.iter().copied())
-                        .filter(|node| engine::allowed(target, node))
-                        .collect();
-                    nodes.sort_unstable();
-                    nodes.dedup();
-                    let badge = if state.is_hidden(p.slot) {
-                        " [hidden]"
-                    } else {
-                        ""
-                    };
-                    engine::send(actor, &format!("{}{badge}: {}", p.name, nodes.join(", ")));
+                    let badge = if hidden { " [hidden]" } else { "" };
+                    let nodes = nodes.collect::<Vec<_>>().join(", ");
+                    engine::send(actor, &format!("{name}{badge}: {nodes}"));
                 } else {
-                    engine::send(actor, &p.name);
+                    engine::send(actor, &name);
                 }
             }
             if count == 0 {
@@ -460,8 +464,11 @@ fn dispatch(
         usage(state);
         return Ok(());
     }
-    let players = engine::players();
-    let normalized = if chat && cmd.name == "slap" {
+    let players = match input {
+        Input::Menu(target) => engine::selected_player(target).into_iter().collect(),
+        Input::Console | Input::Chat => engine::players(),
+    };
+    let normalized = if matches!(input, Input::Chat) && cmd.name == "slap" {
         match slap_chat_args(args, &players) {
             Ok(value) => value,
             Err(choices) => {
@@ -747,9 +754,7 @@ fn success(state: &State, actor: Actor, command: &str, target: &str) {
     ) {
         let operator = match actor {
             Actor::Console => Some("Console".to_owned()),
-            Actor::Player(slot) if !state.is_hidden(slot) => {
-                Some(engine::clean(sdk::GetClientName(slot).as_str()))
-            }
+            Actor::Player(slot) if !state.is_hidden(slot) => Some(engine::player_name(slot)),
             Actor::Player(_) => None,
         };
         let detail = format!("{command} · {target}");
@@ -801,7 +806,7 @@ pub fn imported_apply(
     }
     match state.apply(actor, id, &[kind], duration, &engine::clean(reason)) {
         Ok(rows) => {
-            let target = engine::clean(sdk::GetClientName(slot).as_str());
+            let target = engine::player_name(slot);
             if kind == Kind::Ban {
                 state.disconnect_banned(slot, &rows[0]);
             }

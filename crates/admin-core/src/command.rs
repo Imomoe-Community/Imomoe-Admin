@@ -7,6 +7,12 @@ pub struct Command {
     pub multi: bool,
 }
 
+impl Command {
+    pub fn permitted_by(&self, allows: impl FnMut(&'static str) -> bool) -> bool {
+        self.permissions.iter().copied().all(allows)
+    }
+}
+
 macro_rules! command {
     ($name:literal, $chat:literal, [$($perm:literal),*], $usage:literal $(, $multi:literal)?) => {
         Command { name: $name, chat: $chat, permissions: &[$(concat!("imomoe.admin.", $perm)),*], usage: $usage, multi: false $(|| $multi)? }

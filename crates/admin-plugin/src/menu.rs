@@ -193,9 +193,16 @@ pub fn open(state: &mut State, actor: Actor) {
         state.reply(actor, "player_only", "");
         return;
     };
+    let id = engine::account(slot);
+    let mut grants = HashMap::new();
+    let mut allows = |node: &'static str| {
+        *grants
+            .entry(node)
+            .or_insert_with(|| id.is_some_and(|id| engine::account_allowed(id, node)))
+    };
     let actions: Vec<_> = ACTIONS
         .iter()
-        .filter(|a| dispatch::authorized(actor, a.command()))
+        .filter(|a| a.command().permitted_by(&mut allows))
         .collect();
     if actions.is_empty() {
         if state.menus.0.remove(&slot).is_some() {
@@ -270,19 +277,8 @@ pub fn input(state: &mut State, actor: Actor, text: &str) -> bool {
                 }
                 View::Targets(action, players) => {
                     hide(slot);
-                    if let Some(target) = &players[row]
-                        && engine::players().iter().any(|p| {
-                            p.slot == target.slot
-                                && p.user_id == target.user_id
-                                && p.steam_id == target.steam_id
-                                && p.bot == target.bot
-                        })
-                    {
-                        let selector = target.steam_id.map_or_else(
-                            || format!("#userid:{}", target.user_id),
-                            |id| id.to_string(),
-                        );
-                        dispatch::run(state, actor, action.command(), &[selector]);
+                    if let Some(target) = &players[row] {
+                        dispatch::run_menu(state, actor, action.command(), target);
                     } else {
                         state.reply(actor, "not_found", "");
                     }

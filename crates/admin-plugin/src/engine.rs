@@ -1,6 +1,10 @@
 use crate::{imomoe_native_base as native, permissions as perm, s2sdk as sdk};
-use imomoe_admin_core::target::{Actor, Player, Team, individual_steam_id};
+use imomoe_admin_core::{
+    command::COMMANDS,
+    target::{Actor, Player, Team, individual_steam_id},
+};
 use plugify::Str;
+use std::{collections::BTreeSet, sync::LazyLock};
 
 pub fn online(slot: i32) -> bool {
     (0..sdk::GetMaxClients()).contains(&slot)
@@ -34,9 +38,24 @@ pub fn actor_id(actor: Actor) -> Option<u64> {
 }
 
 pub fn allowed(actor: Actor, node: &str) -> bool {
-    actor == Actor::Console
-        || actor_id(actor)
-            .is_some_and(|id| perm::HasPermission(id, &Str::from_str(node)) == perm::Status::Allow)
+    actor == Actor::Console || actor_id(actor).is_some_and(|id| account_allowed(id, node))
+}
+
+pub fn account_allowed(id: u64, node: &str) -> bool {
+    perm::HasPermission(id, &Str::from_str(node)) == perm::Status::Allow
+}
+
+pub fn admin_permissions(id: u64) -> impl Iterator<Item = &'static str> {
+    static NODES: LazyLock<BTreeSet<&str>> = LazyLock::new(|| {
+        COMMANDS
+            .iter()
+            .flat_map(|cmd| cmd.permissions.iter().copied())
+            .collect()
+    });
+    NODES
+        .iter()
+        .copied()
+        .filter(move |node| account_allowed(id, node))
 }
 
 pub fn can_affect(actor: Actor, target: Option<u64>, bot: bool) -> bool {
@@ -77,23 +96,30 @@ pub fn offline_access(actor: Actor, id: u64) -> Result<bool, &'static str> {
 }
 
 pub fn players() -> Vec<Player> {
-    (0..sdk::GetMaxClients())
-        .filter(|&slot| online(slot))
-        .map(|slot| Player {
-            slot,
-            user_id: native::GetClientUserID(slot),
-            steam_id: account(slot),
-            name: clean(sdk::GetClientName(slot).as_str()),
-            team: match sdk::GetClientTeam(slot) {
-                sdk::CSTeam::None => Team::Unassigned,
-                sdk::CSTeam::Spectator => Team::Spectator,
-                sdk::CSTeam::T => Team::Terrorist,
-                sdk::CSTeam::CT => Team::CounterTerrorist,
-            },
-            alive: sdk::IsClientAlive(slot),
-            bot: sdk::IsFakeClient(slot),
-        })
-        .collect()
+    (0..sdk::GetMaxClients()).filter_map(player).collect()
+}
+
+fn player(slot: i32) -> Option<Player> {
+    online(slot).then(|| Player {
+        slot,
+        user_id: native::GetClientUserID(slot),
+        steam_id: connected_account(slot),
+        name: player_name(slot),
+        team: match sdk::GetClientTeam(slot) {
+            sdk::CSTeam::None => Team::Unassigned,
+            sdk::CSTeam::Spectator => Team::Spectator,
+            sdk::CSTeam::T => Team::Terrorist,
+            sdk::CSTeam::CT => Team::CounterTerrorist,
+        },
+        alive: sdk::IsClientAlive(slot),
+        bot: sdk::IsFakeClient(slot),
+    })
+}
+
+pub fn selected_player(shown: &Player) -> Option<Player> {
+    player(shown.slot).filter(|p| {
+        p.user_id == shown.user_id && p.steam_id == shown.steam_id && p.bot == shown.bot
+    })
 }
 
 pub fn connected_slot(id: u64) -> Option<i32> {
@@ -106,6 +132,10 @@ pub fn clean(message: &str) -> String {
         .filter(|c| !c.is_control())
         .take(256)
         .collect()
+}
+
+pub fn player_name(slot: i32) -> String {
+    clean(sdk::GetClientName(slot).as_str())
 }
 
 pub fn pawn(slot: i32) -> Option<i32> {

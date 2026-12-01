@@ -7,6 +7,7 @@ use imomoe_admin_core::{
 };
 use plugify::{Str, Vec3, string};
 use std::{
+    collections::HashSet,
     fs,
     sync::{Mutex, MutexGuard, Once},
     time::{Duration as Elapsed, Instant},
@@ -22,6 +23,8 @@ const CLIENTS: i32 = 4;
 
 struct World {
     messages: Vec<(i32, String)>,
+    permission_reads: Vec<(u64, String)>,
+    name_reads: Vec<i32>,
     panels: Vec<(i32, String)>,
     accounts: [u64; 4],
     zh_slot: Option<i32>,
@@ -92,7 +95,10 @@ unsafe extern "C" fn account(slot: i32) -> u64 {
     world(|w| w.accounts[slot as usize])
 }
 unsafe extern "C" fn name(slot: i32) -> Str {
-    world(|w| Str::from_str(&w.names[slot as usize]))
+    world(|w| {
+        w.name_reads.push(slot);
+        Str::from_str(&w.names[slot as usize])
+    })
 }
 unsafe extern "C" fn team(slot: i32) -> CSTeam {
     world(|w| w.teams[slot as usize])
@@ -142,6 +148,7 @@ unsafe extern "C" fn set_listen(receiver: i32, sender: i32, value: ListenOverrid
 }
 unsafe extern "C" fn permission(id: u64, node: &Str) -> perm::Status {
     let node = node.as_str();
+    world(|w| w.permission_reads.push((id, node.into())));
     if node == "imomoe.admin.mute" && world(|w| w.revoked_mute == Some(id)) {
         return perm::Status::Disallow;
     }
@@ -240,6 +247,8 @@ impl Session {
         });
         *WORLD.lock().unwrap() = Some(World {
             messages: Vec::new(),
+            permission_reads: Vec::new(),
+            name_reads: Vec::new(),
             panels: Vec::new(),
             accounts: [ACCOUNT, ACCOUNT + 1, ACCOUNT + 2, ACCOUNT + 3],
             zh_slot: None,
@@ -398,6 +407,11 @@ fn text_menu_routes_paged_choices_per_player_and_runs_existing_actions() {
     assert_eq!(say(2, "!admin"), Stop);
     assert_eq!(messages(), [(2, "Permission denied.".into())]);
     assert!(world(|w| w.panels.is_empty()));
+    let menu_reads = world(|w| std::mem::take(&mut w.permission_reads));
+    assert_eq!(
+        menu_reads.len(),
+        menu_reads.iter().collect::<HashSet<_>>().len()
+    );
     assert_eq!(say(0, "!admin"), Stop);
     assert!(panel(0).contains("管理菜单") && panel(0).contains("9. 下一页"));
     run(Actor::Player(1), "IMOMOE_ADMIN");
@@ -444,13 +458,43 @@ fn text_menu_routes_paged_choices_per_player_and_runs_existing_actions() {
     }));
 
     assert_eq!(say(0, "8"), Stop);
+    world(|w| w.alive[2] = false);
     assert_eq!(say(0, "1"), Stop);
     assert!(panel(0).contains(PLAYER));
+    world(|w| {
+        w.name_reads.clear();
+        w.names[2] = "Back in play".into();
+        w.alive[2] = true;
+    });
     assert_eq!(say(0, "3"), Stop);
     assert_eq!(world(|w| w.slapped.clone()), [2]);
+    assert!(
+        messages()
+            .iter()
+            .any(|(_, line)| line.contains("Back in play"))
+    );
+    assert_eq!(world(|w| w.name_reads.clone()), [2]);
     assert_eq!(say(0, "!admin"), Stop);
     assert_eq!(say(0, "0"), Stop);
     assert_eq!(say(0, "1"), Continue);
+}
+
+#[test]
+fn a_menu_pick_uses_the_authenticated_account_or_a_valid_bot_userid() {
+    let _session = Session::start();
+    unsafe extern "C" fn unavailable_userid(_: i32) -> i32 {
+        -1
+    }
+    unsafe {
+        admin::imomoe_native_base::__imomoe_native_base_GetClientUserID = Some(unavailable_userid)
+    };
+    for digit in ["4", "3"] {
+        assert_eq!(say(0, "!admin"), sdk::ResultType::Stop);
+        assert_eq!(say(0, "1"), sdk::ResultType::Stop);
+        assert_eq!(say(0, digit), sdk::ResultType::Stop);
+    }
+    assert!(messages().contains(&(0, "No matching player.".into())));
+    assert_eq!(world(|w| w.slapped.clone()), [2]);
 }
 
 #[test]
@@ -466,9 +510,16 @@ fn text_menu_rechecks_permission_and_immunity_and_never_retargets_a_departed_pla
 
     assert_eq!(say(1, "!admin"), Stop);
     assert_eq!(say(1, "1"), Stop);
-    world(|w| w.revoked_mute = Some(ACCOUNT + 1));
+    world(|w| {
+        w.revoked_mute = Some(ACCOUNT + 1);
+        w.name_reads.clear();
+    });
     assert_eq!(say(1, "2"), Stop);
     assert_eq!(messages(), [(1, "Permission denied.".into())]);
+    assert!(
+        world(|w| w.name_reads.is_empty()),
+        "checking the chosen connection does not need player profiles"
+    );
     assert!(!admin::IsClientMuted(2));
 
     world(|w| w.revoked_mute = None);
@@ -650,6 +701,40 @@ fn cvar_reads_writes_and_restore_are_limited_to_safe_allowlisted_handles() {
 }
 
 #[test]
+fn roster_checks_each_permission_once_and_uses_current_grants() {
+    let _session = Session::start();
+    run(Actor::Player(2), "!admins");
+    assert_eq!(messages(), [(2, OP.into()), (2, DEPUTY.into())]);
+    let public = world(|w| std::mem::take(&mut w.permission_reads));
+    run(Actor::Console, "imomoe_who");
+    let deputy = |slap: bool| {
+        let extra = if slap { ", imomoe.admin.slay" } else { "" };
+        format!("{DEPUTY}: imomoe.admin.ban, imomoe.admin.chat, imomoe.admin.mute{extra}")
+    };
+    assert!(messages().contains(&(-1, deputy(false))));
+    let detailed = world(|w| std::mem::take(&mut w.permission_reads));
+    world(|w| w.deputy_slap = true);
+    run(Actor::Console, "imomoe_who");
+    assert!(messages().contains(&(-1, deputy(true))));
+
+    let unique = |calls: &[(u64, String)]| calls.iter().collect::<HashSet<_>>().len();
+    assert_eq!(
+        [public.len(), detailed.len()],
+        [unique(&public), unique(&detailed)]
+    );
+}
+
+#[test]
+fn chat_report_reads_only_the_reporting_players_name() {
+    let _session = Session::start();
+    assert_eq!(say(2, "@round issue"), sdk::ResultType::Stop);
+    let output = messages();
+    let report = format!("[Report] {PLAYER}: round issue");
+    assert!(output.contains(&(0, report.clone())) && output.contains(&(1, report)));
+    assert_eq!(world(|w| w.name_reads.clone()), [2]);
+}
+
+#[test]
 fn hidden_admin_leaves_public_list_and_attribution_but_stays_on_duty() {
     let _session = Session::start();
     run(Actor::Player(2), "!admins");
@@ -704,34 +789,42 @@ fn report_cooldown_is_per_account_and_only_accepted_reports_are_saved_and_forwar
     run(Actor::Player(0), "!hide");
     messages();
     admin::with_state(|state| {
-        let players = engine::players();
         let start = Instant::now();
-        let mut reconnected = players[2].clone();
-        reconnected.slot = 5;
-        assert!(state.report(&players[2], "first", start).unwrap());
+        assert!(state.report(2, "first", start).unwrap());
+        world(|w| {
+            w.accounts.swap(1, 2);
+            w.names.swap(1, 2);
+        });
         assert!(
             !state
-                .report(&reconnected, "spam", start + Elapsed::from_secs(59))
+                .report(1, "spam", start + Elapsed::from_secs(59))
                 .unwrap()
         );
         assert!(
             state
-                .report(&players[1], "another", start + Elapsed::from_secs(59))
+                .report(2, "another", start + Elapsed::from_secs(59))
                 .unwrap()
         );
         assert!(
             state
-                .report(&reconnected, "after", start + Elapsed::from_secs(60))
+                .report(1, "after", start + Elapsed::from_secs(60))
                 .unwrap()
         );
-        assert!(state.report(&players[3], "bot", start).is_err());
+        assert!(state.report(3, "bot", start).is_err());
     })
     .unwrap();
     let output = messages();
-    assert_eq!(output.len(), 6);
-    assert!(output.iter().all(|(slot, text)| [0, 1].contains(slot)
-        && text.starts_with("[Report]")
-        && !text.contains("spam")));
+    assert_eq!(
+        output,
+        [
+            (0, format!("[Report] {PLAYER}: first")),
+            (1, format!("[Report] {PLAYER}: first")),
+            (0, format!("[Report] {DEPUTY}: another")),
+            (2, format!("[Report] {DEPUTY}: another")),
+            (0, format!("[Report] {PLAYER}: after")),
+            (2, format!("[Report] {PLAYER}: after")),
+        ]
+    );
     let logs = fs::read_to_string(session.dir.path().join("data/reports.log")).unwrap();
     let logged: Vec<serde_json::Value> = logs
         .lines()

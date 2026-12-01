@@ -5,9 +5,8 @@ use crate::{
     s2sdk as sdk, storage,
 };
 use imomoe_admin_core::{
-    command::COMMANDS,
     punishment::{Duration, Kind, Mutation, Punishment, PunishmentStore},
-    target::{Actor, Player},
+    target::Actor,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -97,18 +96,22 @@ impl State {
 
     pub fn is_hidden(&self, slot: i32) -> bool {
         engine::account(slot).is_some_and(|id| {
-            self.hidden
-                .get(&slot)
-                .filter(|&&(account, _)| account == id)
-                .map_or(self.config.admin.hide_on_join, |&(_, hidden)| hidden)
-        }) && is_op(Actor::Player(slot))
+            self.hidden_preference(slot, id) && engine::admin_permissions(id).next().is_some()
+        })
+    }
+
+    pub fn hidden_preference(&self, slot: i32, id: u64) -> bool {
+        self.hidden
+            .get(&slot)
+            .filter(|&&(account, _)| account == id)
+            .map_or(self.config.admin.hide_on_join, |&(_, hidden)| hidden)
     }
 
     pub fn toggle_hidden(&mut self, slot: i32) -> bool {
         let Some(id) = engine::account(slot) else {
             return false;
         };
-        let hidden = !self.is_hidden(slot);
+        let hidden = !self.hidden_preference(slot, id);
         self.hidden.insert(slot, (id, hidden));
         hidden
     }
@@ -122,23 +125,22 @@ impl State {
         }
     }
 
-    pub fn report(&mut self, player: &Player, message: &str, received_at: Instant) -> Result<bool> {
-        let id = player
-            .steam_id
-            .ok_or("report requires an authenticated Steam player")?;
+    pub fn report(&mut self, slot: i32, message: &str, received_at: Instant) -> Result<bool> {
+        let id = engine::account(slot).ok_or("report requires an authenticated Steam player")?;
         let cooldown = self.config.admin.report_cooldown_seconds;
         self.reports
             .retain(|_, t| received_at.duration_since(*t).as_secs() < cooldown);
         if self.reports.contains_key(&id) {
             return Ok(false);
         }
+        let name = engine::player_name(slot);
         let path = self.data_root.join("data/reports.log");
         append(
             &path,
-            &serde_json::json!({ "time": now(), "steam_id": id, "name": player.name, "message": message }),
+            &serde_json::json!({ "time": now(), "steam_id": id, "name": name, "message": message }),
         )?;
         self.reports.insert(id, received_at);
-        self.notify("report_prefix", &format!("{}: {message}", player.name));
+        self.notify("report_prefix", &format!("{name}: {message}"));
         Ok(true)
     }
 
@@ -433,13 +435,6 @@ impl State {
         }
         self.hidden.clear();
     }
-}
-
-pub fn is_op(actor: Actor) -> bool {
-    COMMANDS
-        .iter()
-        .flat_map(|cmd| cmd.permissions)
-        .any(|node| engine::allowed(actor, node))
 }
 
 fn append(path: &std::path::Path, entry: &serde_json::Value) -> Result<()> {
