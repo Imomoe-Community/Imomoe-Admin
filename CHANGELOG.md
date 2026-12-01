@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.1] - 2026-12-01
+
+### 简体中文
+
+- 复活命令现在确认“已请求复活”，不再提前报告玩家已复活。Admin 收到的控制台和聊天命令名不再区分大小写。
+- 批量处理禁言查询；命令只读取所需的玩家名单，全服公告也不再为每位接收者重复获取前缀。
+- 运行依赖改为最低版本：S2SDK ≥ 3.5.2、NativeBase ≥ 0.4.0，并明确要求权限连接器 ≥ 1.0.1。打包时验证所选依赖是否提供 Admin 实际调用的接口。
+
+### English
+
+- Respawn now acknowledges the request instead of reporting that the player is already alive. Admin handles the console and chat command names it receives case-insensitively.
+- Mute checks are batched, commands only read the roster they need, and announcements resolve their chat prefix once per broadcast.
+- Compatible S2SDK (≥ 3.5.2) and NativeBase (≥ 0.4.0) releases are accepted at runtime; the permissions connector must be ≥ 1.0.1. Packaging checks the selected providers against the interfaces Admin calls.
+
+---
+
 ## [0.1.0] - 2026-11-22
 
 ### 简体中文

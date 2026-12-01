@@ -110,14 +110,14 @@ dependencies = [
 
 [[package]]
 name = "imomoe-admin-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "imomoe-admin-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "imomoe-admin-core",
  "jsonc-parser",

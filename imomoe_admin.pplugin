@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/untrustedmodders/plugify/refs/tags/v3.1.0/schemas/plugin.schema.json",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "imomoe_admin",
   "description": "CS2 server moderation and community commands",
   "entry": "bin/imomoe_admin",
