@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::fmt;
+use std::{collections::HashSet, fmt};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -96,6 +96,7 @@ pub enum Mutation<'a> {
 
 pub trait PunishmentStore {
     fn active(&self, steam_id: u64, now: i64) -> Result<Vec<Punishment>, StoreError>;
+    fn muted_among(&self, accounts: &HashSet<u64>, now: i64) -> Result<HashSet<u64>, StoreError>;
     fn list_bans(
         &self,
         now: i64,

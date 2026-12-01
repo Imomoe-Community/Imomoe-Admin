@@ -39,8 +39,7 @@ flowchart TD
     MapMgr -.权限校验.-> Admin
     MapMgr -.复用投票会话.-> VoteMgr
     MapMgr --> S2SDK
-    FunRounds -.未来兼容权限/菜单.-> Perms
-    FunRounds -.未来兼容管理面板.-> Admin
+    FunRounds -.可选权限.-> Perms
 ```
 
 #### 远期规划插件分工
@@ -59,7 +58,7 @@ flowchart TD
      - 节点通配符（如 `imomoe.admin.*`）与权限过期时间；
      - **原生免疫值（Immunity）**：支持为玩家或组配置免疫度（`-1` 继承最高组优先级），执行者免疫度须 `>=` 目标免疫度；
      - `permissions-storage`（默认本地 SQLite `permissions.db`）与 `perms_*` 维护命令。
-   - **本插件职责**：`imomoe_admin.pplugin` 声明依赖 `permissions`（启动与热加载时基于服务器实际 `.pplugin` 生成强类型绑定），不重复造第二套用户/组权限存储。
+   - **本插件职责**：`imomoe_admin.pplugin` 声明 `permissions` 依赖，用户与组仍由权限插件管理。Rust 绑定随源码编译；更新所用接口时，在构建前用[生成脚本](../scripts/generate-bindings.ps1)读取目标插件清单。启动和热加载不会重新生成绑定。
    - **权限组件**：Linux 直接使用 `permissions-connector-s2 >=1.0.1` 和 `permissions-storage >=1.0.3` 的官方包，无需源码补丁；storage 保留离线用户既有昵称与 `lastvisit_at`。Windows 同载时，若 DLL 未包含 [Go TLS 修复 `35b807d`](https://github.com/golang/go/commit/35b807d)，用包含该修复的 Go 无补丁重编两份 DLL，避免争用 `ArbitraryUserPointer`。
 2. **仅在本插件内补充管理侧策略**：
    - 目标自指开关（如是否允许对自己使用 `!slap`/`!respawn`/`!noclip`）；
@@ -71,7 +70,7 @@ flowchart TD
 统一在纯 Rust Core 中实现，所有带 `<目标>` 参数的指令共享同一套解析与安全过滤：
 - **单目标匹配**：
   - 17 位 SteamID64（`7656119...`，离线指令如 `imomoe_addban` / `imomoe_unban` 强制要求）；
-  - `#userid` 或 `#slot`；
+  - `#userid:N` 或 `#slot:N`；简写 `#N` 同时命中两名玩家时，拒绝执行并列出候选；
   - 昵称子串模糊匹配（不区分大小写；若命中 ≥2 名在线玩家，**拒绝执行**并列出匹配候选，防止误执法）。
 - **集合选择器**（按命令标记 `allow_multi_target` 控制开放范围，高危指令如 `imomoe_ban` 默认禁用群选）：
   - `@me`（自己）、`!@me`（除自己外所有人）、`@all`、`@t`、`@ct`、`@spec`、`@alive`、`@dead`、`@bots`、`@humans`。
@@ -112,7 +111,6 @@ flowchart TD
 - **处罚代理**：`KickClient(slot, reason)`、`ApplyBan(actorSlot, targetSlot, minutes, reason)`、`ApplyMute(actorSlot, targetSlot, minutes, reason)`
 - **管理通知**：`NotifyAdmins(message)`
 - **ServerFixes 协同**：`OwnsClientNoclip(slot, pawnHandle) -> bool`，只对 Admin 仍持有的完整 pawn handle 返回 true。
-- **二期菜单扩展口**：预留 `RegisterMenuCategory` / `RegisterMenuItem` 机制，便于未来 `FunRounds` 与 `Imomoe-MapManager` 挂入 `!admin` 或复用菜单框架。
 
 ---
 
@@ -120,7 +118,7 @@ flowchart TD
 
 #### 3.1 一期 S2SDK 依赖与二期接口
 
-1. **S2SDK**：固定 fork `3.5.2@86efb99`（SourceSDK `e4e7260`）沿用[官方 `v3.5.2` 导出 ABI](https://github.com/untrustedmodders/plugify-plugin-s2sdk/blob/v3.5.2/plugify-plugin-s2sdk.pplugin.in)，无自定义导出。`KickClient` 用原生原因码断连，消息用于服务端诊断；`GetClientListening` / `SetClientListening` 读写听者与发言者之间的语音覆盖；`ServerCommand` 执行固定的对局控制命令。
+1. **S2SDK（最低 3.5.2）**：[构建锁](../runtime/s2sdk.json)固定验收用的 fork 和 SourceSDK 提交；替换运行时按 Admin 实际使用的接口校验 ABI。`KickClient` 用原生原因码断连，消息用于服务端诊断；`GetClientListening` / `SetClientListening` 读写听者与发言者之间的语音覆盖；`ServerCommand` 执行固定的对局控制命令。
 2. **NativeBase（最低 0.4.0）**：`GetClientUserID` 供 `#userid:` 查找真实引擎 ID；`ForceRespawnClient` 供复活命令使用。候选版本是否可用由实际包的消费 ABI 验收确定。
 3. **二期菜单实验所需**：
    - `CCSCustomHudLayout` 布局下发、每玩家覆写及 Panel 状态更新接口；
@@ -140,13 +138,11 @@ flowchart TD
    - 使用 NativeBase 0.4.0 的 `GetClientUserID` 和 `ForceRespawnClient`，并与已合入 noclip 所有权支持的 ServerFixes 协同；
    - 建立 `Imomoe-Admin` Rust Core/Adapter 工程，实现 `plugify-plugin-permissions` 接入、目标选择器、`PunishmentStore`（SQLite + 文件降级）、上述全部一期命令与跨插件 API；
    - 完成双端构建、单元测试及隔离服[双人客户端验收](ACCEPTANCE.md#最后集中验收真实客户端)。
-2. **Phase 2（统一菜单与 `custom_hud_layout` 实验）**：
-   - 将一期核心命令抽象为无 UI 依赖的 `AdminAction` 列表；
-   - 先接入 **Chat 数字 + CenterHtml 分页** 兜底菜单（`imomoe_admin` / `!admin`）；
-   - 再配套独立轻量 UI Addon（经 `s2_extra_addons` 分发）试验 **`custom_hud_layout` 鼠标点击菜单**，重点验证多客户端隔离及死亡/断线/换图/卸载时 `SetInputCaptureEnabled(false)` 的 100% 释放，为未来 `FunRounds` 玩家菜单（`!frmenu`）铺平技术验证。
+   - 已实现[管理文字菜单](../README.md#常用操作与目标选择--usage--target-resolution)：玩家在聊天中输入数字选择动作和目标，沿用对应命令的权限与免疫。通用玩家菜单不依赖 Admin。
+2. **Phase 2（待定的鼠标菜单实验）**：若启用 `custom_hud_layout`，引擎桥接归 NativeBase；打开菜单的插件负责在死亡、断线、换图和卸载时释放输入。
 3. **Phase 3+（独立扩展，按需启动）**：
    - 先建 `Imomoe-VoteManager`，再建 `Imomoe-MapManager`；
-   - `FunRounds` 后续按需兼容接入 `plugify-plugin-permissions` 与 `Imomoe-Admin`。
+   - FunRounds 已可直接使用 `permissions` 检查管理命令；需要执行管理动作时，再考虑接入 Admin API。
 
 ---
 
@@ -173,6 +169,7 @@ Following SourceMod's small, focused plugin philosophy, the Imomoe CS2 server su
 #### 2.1 Permissions & Immunity (`plugify-plugin-permissions`)
 
 1. **Direct Reuse**: `imomoe_admin.pplugin` depends on `permissions >=1.3.1` and `permissions_connector_s2` for users, groups, inheritance, wildcards (`imomoe.admin.*`), expiry, and native `Immunity` (`actor >= target`).
+   - Rust bindings are compiled into Admin. When changing its imports, run the [binding generator](../scripts/generate-bindings.ps1) against the target manifests before building.
    - **Permissions Components**: On Linux, use the official `permissions-connector-s2 >=1.0.1` and `permissions-storage >=1.0.3` packages without source patches. Storage preserves existing offline user names and `lastvisit_at`. On Windows, if the DLLs lack [Go TLS fix `35b807d`](https://github.com/golang/go/commit/35b807d), rebuild both with a Go toolchain that includes the fix, without patching the component sources, to avoid `ArbitraryUserPointer` contention.
 2. **Admin Policy Layer**:
    - Self-targeting allowlist (`allow_self` in `admin.jsonc`) for commands like `!slap`, `!respawn`, and `!noclip`.
@@ -182,7 +179,7 @@ Following SourceMod's small, focused plugin philosophy, the Imomoe CS2 server su
 #### 2.2 Target Resolver
 
 Shared across all commands in pure Rust core:
-- **Single Targets**: 17-digit SteamID64 (required by offline `imomoe_addban` / `imomoe_unban`), `#userid` / `#slot`, or case-insensitive substring match (refuses execution and lists candidates if ≥2 online players match).
+- **Single Targets**: 17-digit SteamID64 (required by offline `imomoe_addban` / `imomoe_unban`), `#userid:N`, `#slot:N`, or a case-insensitive name substring. If a bare `#N` identifies two different players, or a name matches multiple players, Admin lists the candidates instead of acting.
 - **Group Selectors** (gated per command via `allow_multi_target`; disabled on high-risk actions like `imomoe_ban`): `@me`, `!@me`, `@all`, `@t`, `@ct`, `@spec`, `@alive`, `@dead`, `@bots`, `@humans`.
 - **Immunity Filtering**: Compares immunity per resolved target and skips/blocks protected targets with clear feedback.
 
@@ -227,6 +224,6 @@ Exported in `imomoe_admin.pplugin`:
 
 ### 4. Roadmap
 
-1. **Phase 1**: Core moderation plugin, `permissions` integration, SQLite/file stores, 35 commands, 9 API exports, dual-platform builds, and [two-client live acceptance](ACCEPTANCE.md#final-multi-client-acceptance-checklist).
-2. **Phase 2**: Unified menu framework (`Chat` + `CenterHtml` fallback and `custom_hud_layout` mouse menu experiment with `RegisterMenuCategory` / `RegisterMenuItem`).
-3. **Phase 3+**: Standalone `Imomoe-VoteManager`, `Imomoe-MapManager`, and optional `FunRounds` integration.
+1. **Phase 1**: Core moderation, `permissions` integration, SQLite/file stores, the [moderation text menu](../README.en.md#usage--target-resolution), dual-platform builds, and [two-client live acceptance](ACCEPTANCE.md#final-multi-client-acceptance-checklist). General player menus work independently of Admin.
+2. **Phase 2 (deferred)**: A mouse-menu experiment using `custom_hud_layout`. NativeBase owns the engine bridge; the plugin that opens a menu owns input release on death, disconnect, map change and unload.
+3. **Phase 3+**: Standalone `Imomoe-VoteManager` and `Imomoe-MapManager`. FunRounds already checks command permissions directly through `permissions`; using Admin to execute moderation actions remains optional.

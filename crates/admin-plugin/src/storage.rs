@@ -1,6 +1,7 @@
 use imomoe_admin_core::punishment::{Kind, Mutation, Punishment, PunishmentStore, StoreError};
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, Row, params, params_from_iter};
 use std::{
+    collections::HashSet,
     fs::{self, File},
     io,
     path::{Path, PathBuf},
@@ -46,6 +47,12 @@ fn create_parent(path: &Path) -> Result<(), StoreError> {
 
 struct Sqlite(Connection);
 
+fn steam_id(row: &Row<'_>) -> rusqlite::Result<u64> {
+    let id: i64 = row.get(0)?;
+    id.try_into()
+        .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(0, id))
+}
+
 fn row(row: &Row<'_>) -> rusqlite::Result<Punishment> {
     let kind = match row.get_ref(1)?.as_str()? {
         "ban" => Kind::Ban,
@@ -53,11 +60,8 @@ fn row(row: &Row<'_>) -> rusqlite::Result<Punishment> {
         "gag" => Kind::Gag,
         unknown => return Err(rusqlite::Error::InvalidParameterName(unknown.into())),
     };
-    let steam_id: i64 = row.get(0)?;
     Ok(Punishment {
-        steam_id: steam_id
-            .try_into()
-            .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(0, steam_id))?,
+        steam_id: steam_id(row)?,
         kind,
         actor: row
             .get::<_, Option<i64>>(2)?
@@ -71,16 +75,38 @@ fn row(row: &Row<'_>) -> rusqlite::Result<Punishment> {
     })
 }
 
-const ACTIVE: &str = "SELECT steam_id, kind, actor, reason, created_at, expires_at
-       FROM punishments WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?1)";
+const FIELDS: &str = "steam_id, kind, actor, reason, created_at, expires_at";
+const ACTIVE: &str =
+    "FROM punishments WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?1)";
 
 impl PunishmentStore for Sqlite {
     fn active(&self, steam_id: u64, now: i64) -> Result<Vec<Punishment>, StoreError> {
         let mut stmt = self
             .0
-            .prepare_cached(&format!("{ACTIVE} AND steam_id = ?2 ORDER BY id"))
+            .prepare_cached(&format!(
+                "SELECT {FIELDS} {ACTIVE} AND steam_id = ?2 ORDER BY id"
+            ))
             .map_err(err)?;
         stmt.query_map(params![now, i64::try_from(steam_id).map_err(err)?], row)
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)
+    }
+
+    fn muted_among(&self, accounts: &HashSet<u64>, now: i64) -> Result<HashSet<u64>, StoreError> {
+        let slots = vec!["?"; accounts.len()].join(",");
+        let mut stmt = self
+            .0
+            .prepare_cached(&format!(
+                "SELECT steam_id {ACTIVE} AND kind = 'mute' AND steam_id IN ({slots})"
+            ))
+            .map_err(err)?;
+        let mut values = Vec::with_capacity(accounts.len() + 1);
+        values.push(now);
+        for &id in accounts {
+            values.push(i64::try_from(id).map_err(err)?);
+        }
+        stmt.query_map(params_from_iter(values), steam_id)
             .map_err(err)?
             .collect::<Result<_, _>>()
             .map_err(err)
@@ -95,7 +121,7 @@ impl PunishmentStore for Sqlite {
         let mut stmt = self
             .0
             .prepare_cached(&format!(
-                "{ACTIVE} AND kind = 'ban' ORDER BY id DESC LIMIT ?2 OFFSET ?3"
+                "SELECT {FIELDS} {ACTIVE} AND kind = 'ban' ORDER BY id DESC LIMIT ?2 OFFSET ?3"
             ))
             .map_err(err)?;
         stmt.query_map(
@@ -171,7 +197,7 @@ impl Records {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(err(error)),
         };
-        let mut keys = std::collections::HashSet::new();
+        let mut keys = HashSet::new();
         if rows.iter().any(|row| {
             (row.kind == Kind::Ban) != ban || !keys.insert((row.steam_id, row.kind.key()))
         }) {
@@ -213,6 +239,16 @@ impl PunishmentStore for Files {
             .chain(&self.comms.rows)
             .filter(|p| p.steam_id == steam_id && p.active_at(now))
             .cloned()
+            .collect())
+    }
+
+    fn muted_among(&self, accounts: &HashSet<u64>, now: i64) -> Result<HashSet<u64>, StoreError> {
+        Ok(self
+            .comms
+            .rows
+            .iter()
+            .filter(|p| p.kind == Kind::Mute && p.active_at(now) && accounts.contains(&p.steam_id))
+            .map(|p| p.steam_id)
             .collect())
     }
 
@@ -316,6 +352,18 @@ mod tests {
         let mut store = open();
         assert_eq!(store.active(a, 8).unwrap().len(), 3);
         assert_eq!(store.active(a, 9).unwrap().len(), 2);
+        let online = HashSet::from([a, b]);
+        assert_eq!(store.muted_among(&online, 8).unwrap(), HashSet::from([a]));
+        assert!(
+            store
+                .muted_among(&HashSet::from([b]), 8)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            store.muted_among(&online, 9).unwrap().is_empty(),
+            "only the gag remains active"
+        );
         assert_eq!(
             store
                 .active(a, 10)

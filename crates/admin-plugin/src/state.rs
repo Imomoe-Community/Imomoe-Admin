@@ -356,32 +356,26 @@ impl State {
         let humans: HashMap<_, _> = (0..sdk::GetMaxClients())
             .filter_map(|slot| engine::account(slot).map(|id| (slot, id)))
             .collect();
-        let mut muted = HashSet::new();
-        let time = now();
-        for (&slot, &id) in &humans {
-            if self
-                .store
-                .active(id, time)?
-                .iter()
-                .any(|row| row.kind == Kind::Mute)
-            {
-                muted.insert(slot);
-            }
-        }
+        let muted = if humans.len() < 2 {
+            HashSet::new()
+        } else {
+            self.store
+                .muted_among(&humans.values().copied().collect(), now())?
+        };
         let stale: Vec<_> = self
             .voice
             .iter()
             .filter_map(|(&key, &(receiver, sender, _))| {
                 (humans.get(&key.0) != Some(&receiver)
                     || humans.get(&key.1) != Some(&sender)
-                    || !muted.contains(&key.1))
+                    || !muted.contains(&sender))
                 .then_some(key)
             })
             .collect();
         for pair in stale {
             self.restore_voice(pair);
         }
-        for sender in muted {
+        for (&sender, &sender_id) in humans.iter().filter(|(_, id)| muted.contains(*id)) {
             for (&receiver, &receiver_id) in &humans {
                 if receiver == sender {
                     continue;
@@ -390,8 +384,7 @@ impl State {
                 let prior = sdk::GetClientListening(receiver, sender);
                 if prior != sdk::ListenOverride::Mute {
                     sdk::SetClientListening(receiver, sender, sdk::ListenOverride::Mute);
-                    self.voice
-                        .insert(key, (receiver_id, humans[&sender], prior));
+                    self.voice.insert(key, (receiver_id, sender_id, prior));
                 }
             }
         }
@@ -424,11 +417,7 @@ impl State {
             && self.announcement_time.elapsed().as_secs() >= announcements.interval_seconds
         {
             let message = &announcements.messages[self.announcement_index];
-            for slot in 0..sdk::GetMaxClients() {
-                if engine::account(slot).is_some() {
-                    engine::community_send(Actor::Player(slot), message);
-                }
-            }
+            engine::community_broadcast(message);
             self.announcement_index = (self.announcement_index + 1) % announcements.messages.len();
             self.announcement_time = Instant::now();
         }

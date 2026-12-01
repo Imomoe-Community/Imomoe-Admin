@@ -46,11 +46,15 @@ pub struct Selection<'a> {
 }
 
 pub fn steam_id(text: &str) -> Option<u64> {
+    if text.len() != 17 || !text.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    individual_steam_id(text.parse().ok()?)
+}
+
+pub fn individual_steam_id(id: u64) -> Option<u64> {
     // Public-universe individual Steam account, desktop instance.
     const BASE: u64 = 76_561_197_960_265_728;
-    let id = (text.len() == 17 && text.bytes().all(|c| c.is_ascii_digit()))
-        .then(|| text.parse::<u64>().ok())
-        .flatten()?;
     (BASE + 1..=BASE + u64::from(u32::MAX))
         .contains(&id)
         .then_some(id)

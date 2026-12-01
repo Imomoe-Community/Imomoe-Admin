@@ -1,5 +1,5 @@
 use crate::{imomoe_native_base as native, permissions as perm, s2sdk as sdk};
-use imomoe_admin_core::target::{Actor, Player, Team, steam_id};
+use imomoe_admin_core::target::{Actor, Player, Team, individual_steam_id};
 use plugify::Str;
 
 pub fn online(slot: i32) -> bool {
@@ -23,8 +23,7 @@ pub fn connected_account(slot: i32) -> Option<u64> {
     {
         return None;
     }
-    let id = sdk::GetClientSteamID64(slot);
-    steam_id(&id.to_string())
+    individual_steam_id(sdk::GetClientSteamID64(slot))
 }
 
 pub fn actor_id(actor: Actor) -> Option<u64> {
@@ -142,31 +141,48 @@ pub fn send(actor: Actor, message: &str) {
 }
 
 pub fn community_send(actor: Actor, text: &str) {
-    let prefix = if matches!(actor, Actor::Player(_)) {
-        unsafe { std::ptr::addr_of!(crate::__imomoe_chat_prefix_GetChatPrefix).read() }.and_then(
-            |get| {
-                let mut prefix = Str::new();
-                if !unsafe { get(&mut prefix) } {
-                    return None;
-                }
-                let prefix = prefix.as_str();
-                (prefix.len() <= 96
-                    && prefix.starts_with(' ')
-                    && prefix.ends_with("\x01 ")
-                    && prefix
-                        .chars()
-                        .all(|ch| !ch.is_control() || ('\x01'..='\x10').contains(&ch)))
-                .then(|| prefix[1..].replace('\x0a', "{bluegrey}"))
-            },
-        )
-    } else {
-        None
+    match actor {
+        Actor::Console => send(actor, text),
+        Actor::Player(slot) if online(slot) => community_chat(std::iter::once(slot), text),
+        Actor::Player(_) => {}
+    }
+}
+
+pub fn community_broadcast(text: &str) {
+    community_chat(
+        (0..sdk::GetMaxClients()).filter(|&slot| account(slot).is_some()),
+        text,
+    );
+}
+
+fn community_chat(mut recipients: impl Iterator<Item = i32>, text: &str) {
+    let Some(first) = recipients.next() else {
+        return;
     };
-    match (actor, prefix) {
-        (Actor::Player(slot), Some(prefix)) if online(slot) => {
-            sdk::PrintToChatColored(slot, &Str::from_str(&format!("{prefix}{text}")));
-        }
-        _ => send(actor, text),
+    let prefix = unsafe { std::ptr::addr_of!(crate::__imomoe_chat_prefix_GetChatPrefix).read() }
+        .and_then(|get| {
+            let mut prefix = Str::new();
+            if !unsafe { get(&mut prefix) } {
+                return None;
+            }
+            let prefix = prefix.as_str();
+            (prefix.len() <= 96
+                && prefix.starts_with(' ')
+                && prefix.ends_with("\x01 ")
+                && prefix
+                    .chars()
+                    .all(|ch| !ch.is_control() || ('\x01'..='\x10').contains(&ch)))
+            .then(|| prefix[1..].replace('\x0a', "{bluegrey}"))
+        });
+    let (print, message): (fn(i32, &Str), Str) = match prefix {
+        Some(prefix) => (
+            sdk::PrintToChatColored,
+            Str::from_str(&format!("{prefix}{text}")),
+        ),
+        None => (sdk::PrintToChat, Str::from_str(text)),
+    };
+    for slot in std::iter::once(first).chain(recipients) {
+        print(slot, &message);
     }
 }
 

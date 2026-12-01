@@ -313,9 +313,49 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        unsafe { admin::__imomoe_chat_prefix_GetChatPrefix = None };
         admin::STATE.set(None);
         *WORLD.lock().unwrap() = None;
     }
+}
+
+#[test]
+fn each_community_broadcast_uses_one_prefix_for_all_recipients() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static DRAW: AtomicUsize = AtomicUsize::new(0);
+    unsafe extern "C" fn prefix(out: &mut Str) -> bool {
+        let n = DRAW.fetch_add(1, Ordering::Relaxed) + 1;
+        *out = Str::from_str(&format!(" \x0a[{n}]\x01 "));
+        true
+    }
+
+    let _session = Session::start();
+    unsafe {
+        admin::__imomoe_chat_prefix_GetChatPrefix = Some(prefix);
+        sdk::__s2sdk_PrintToChatColored = Some(chat);
+    }
+    engine::community_send(Actor::Console, "Rules");
+    assert_eq!(messages(), [(-1, "Rules".into())]);
+    for (message, expected) in [
+        ("First", "{bluegrey}[1]\x01 First"),
+        ("Second", "{bluegrey}[2]\x01 Second"),
+    ] {
+        engine::community_broadcast(message);
+        assert_eq!(
+            messages(),
+            (0..3)
+                .map(|slot| (slot, expected.to_owned()))
+                .collect::<Vec<_>>()
+        );
+    }
+    unsafe { admin::__imomoe_chat_prefix_GetChatPrefix = None };
+    engine::community_broadcast("First");
+    assert_eq!(
+        messages(),
+        (0..3)
+            .map(|slot| (slot, "First".into()))
+            .collect::<Vec<_>>()
+    );
 }
 
 fn run(actor: Actor, command: &str) {
