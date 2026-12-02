@@ -26,7 +26,7 @@ $names = @{
         'SetMenuExitBackButton','SetMenuCloseOnSelect','AddMenuItem','SetMenuItemDisplay','SetMenuItemStyle',
         'DisplayMenu','MenuNextPage','GetClientMenu','GetClientMenuOffset'
     )
-    imomoe_native_base = @('GetClientUserID','ForceRespawnClient')
+    imomoe_native_base = @('GetClientUserID','ForceRespawnClient','RefreshCustomHudMenu','SetCustomHudMenuToggle')
     permissions = @('HasPermission','CanAffectUser','LoadUser')
 }
 [IO.Directory]::CreateDirectory($bindingRoot) | Out-Null
@@ -56,5 +56,13 @@ foreach ($name in 's2sdk','permissions','imomoe_native_base') {
     $m | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $manifest -Encoding utf8
     & $Generator -lang rust -manifest $manifest -output $out -overwrite
     if ($LASTEXITCODE -ne 0) { throw "plugify-gen failed for $name" }
+    if ($name -eq 'imomoe_native_base') {
+        # plugify-gen 1.2.15 emits a non-null function pointer, but this export accepts null to clear the toggle.
+        $hud = Join-Path $out 'src/imomoe_native_base/customhud.rs'
+        $rust = Get-Content -LiteralPath $hud -Raw
+        $rust = $rust.Replace('onToggle: CustomHudMenuToggleCallback', 'onToggle: Option<CustomHudMenuToggleCallback>')
+        $rust = $rust.Replace('bool, CustomHudMenuToggleCallback)', 'bool, Option<CustomHudMenuToggleCallback>)')
+        Set-Content -LiteralPath $hud -Value $rust -Encoding utf8 -NoNewline
+    }
 }
 

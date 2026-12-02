@@ -1,4 +1,5 @@
 use super::*;
+use admin::imomoe_native_base as native;
 use sdk::{MenuAction, MenuHandlerCallback, MenuId, MenuItemStyle};
 use std::{cell::RefCell, collections::HashMap};
 
@@ -8,12 +9,10 @@ const DESTROYED: i32 = 4;
 const BACK: i32 = 5;
 const MENU_UNAVAILABLE: &str = "Admin menu unavailable: install NativeBase 0.7.0 or later and mount the custom HUD UI addon. Direct admin commands still work.";
 
-type ToggleCallback = unsafe extern "C" fn(i32, MenuId);
-
 struct Footer {
     label: String,
     checked: bool,
-    callback: ToggleCallback,
+    callback: native::CustomHudMenuToggleCallback,
 }
 
 struct Menu {
@@ -124,7 +123,7 @@ unsafe extern "C" fn set_toggle(
     id: MenuId,
     label: &Str,
     checked: bool,
-    callback: Option<ToggleCallback>,
+    callback: Option<native::CustomHudMenuToggleCallback>,
 ) -> bool {
     MENUS.with_borrow_mut(|m| {
         let menu = m.menus.get_mut(&id).unwrap();
@@ -278,8 +277,8 @@ fn install() -> Session {
     });
     plugify::init_is_loaded(provider_loaded as *const () as usize);
     unsafe {
-        engine::__imomoe_native_base_RefreshCustomHudMenu = Some(refresh);
-        engine::__imomoe_native_base_SetCustomHudMenuToggle = Some(set_toggle);
+        native::__imomoe_native_base_RefreshCustomHudMenu = Some(refresh);
+        native::__imomoe_native_base_SetCustomHudMenuToggle = Some(set_toggle);
         sdk::__s2sdk_IsMenuTypeRegistered = Some(available);
         sdk::__s2sdk_CreateMenu = Some(create);
         sdk::__s2sdk_DestroyMenu = Some(destroy);
@@ -348,9 +347,9 @@ fn unavailable_hud_reports_the_requirement_without_disabling_direct_commands() {
     MENUS.with_borrow_mut(|m| m.available = false);
     assert_unavailable();
     MENUS.with_borrow_mut(|m| m.available = true);
-    unsafe { engine::__imomoe_native_base_SetCustomHudMenuToggle = None };
+    unsafe { native::__imomoe_native_base_SetCustomHudMenuToggle = None };
     assert_unavailable();
-    unsafe { engine::__imomoe_native_base_SetCustomHudMenuToggle = Some(set_toggle) };
+    unsafe { native::__imomoe_native_base_SetCustomHudMenuToggle = Some(set_toggle) };
 
     MENUS.with_borrow_mut(|m| m.reject_display = true);
     assert_unavailable();

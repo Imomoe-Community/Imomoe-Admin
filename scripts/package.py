@@ -38,11 +38,6 @@ def verify_dependencies(folder, platform, nativebase_package_version=None):
                 raise ValueError(f"Expected the selected {name} {version}, got {loaded['version']}")
             if name == "imomoe_native_base":
                 require_version_constraint(loaded, "s2sdk", sdk["version"])
-                hud = json.loads(
-                    (ROOT / "bindings/imomoe_native_base_hud.pplugin").read_bytes()
-                )
-                if tuple(map(int, version.split("."))) >= tuple(map(int, hud["version"].split("."))):
-                    check_abi(loaded, hud)
             check_abi(loaded, json.loads((ROOT / "bindings" / f"{name}.pplugin").read_bytes()))
             if name == "s2sdk" and json.loads(archive.read(f"{envs}/plugify-plugin-s2sdk/s2sdk-fork.json")) != sdk:
                 raise ValueError("SDK fork identity mismatch")

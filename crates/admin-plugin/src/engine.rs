@@ -216,27 +216,10 @@ fn community_chat(mut recipients: impl Iterator<Item = i32>, text: &str) {
     }
 }
 
-type RefreshCustomHudMenu = unsafe extern "C" fn(i32, sdk::MenuId) -> bool;
-type CustomHudMenuToggleCallback = unsafe extern "C" fn(i32, sdk::MenuId);
-type SetCustomHudMenuToggle =
-    unsafe extern "C" fn(sdk::MenuId, &Str, bool, Option<CustomHudMenuToggleCallback>) -> bool;
-
-// Only the menu needs these 0.7.0 exports. Direct commands use the required
-// NativeBase bindings and can still run with older providers.
-#[allow(non_upper_case_globals)]
-#[unsafe(no_mangle)]
-pub(crate) static mut __imomoe_native_base_RefreshCustomHudMenu: Option<RefreshCustomHudMenu> =
-    None;
-
-#[allow(non_upper_case_globals)]
-#[unsafe(no_mangle)]
-pub(crate) static mut __imomoe_native_base_SetCustomHudMenuToggle: Option<SetCustomHudMenuToggle> =
-    None;
-
 #[derive(Clone, Copy)]
 pub struct CustomHudMenu {
-    pub refresh: RefreshCustomHudMenu,
-    pub set_toggle: SetCustomHudMenuToggle,
+    pub refresh: native::_RefreshCustomHudMenu,
+    pub set_toggle: native::_SetCustomHudMenuToggle,
 }
 
 pub fn custom_hud_menu() -> Option<CustomHudMenu> {
@@ -244,9 +227,9 @@ pub fn custom_hud_menu() -> Option<CustomHudMenu> {
         data: text.as_ptr(),
         size: text.len(),
     };
-    let refresh = unsafe { __imomoe_native_base_RefreshCustomHudMenu }?;
-    let set_toggle = unsafe { __imomoe_native_base_SetCustomHudMenuToggle }?;
-    // The language module does not clear optional imports on provider unload.
+    let refresh = unsafe { native::__imomoe_native_base_RefreshCustomHudMenu }?;
+    let set_toggle = unsafe { native::__imomoe_native_base_SetCustomHudMenuToggle }?;
+    // The language module does not clear import slots on provider unload.
     plugify::is_loaded(view("imomoe_native_base"), view(">=0.7.0")).then_some(CustomHudMenu {
         refresh,
         set_toggle,

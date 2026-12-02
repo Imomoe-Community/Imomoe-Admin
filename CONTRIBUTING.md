@@ -36,8 +36,8 @@ cargo build --release --workspace --locked
 推送 `main` 和以 `main` 为目标的 PR 在 Windows/Linux 运行以上门禁，无需下载共享 ZIP。
 The Windows/Linux gates run on pushes and PRs targeting `main` without downloading the shared ZIPs.
 
-经授权手动运行 CI 时，组包步骤默认从 `runtime/nativebase.json` 选择 NativeBase Release；如选用另一候选，显式传 `nativebase_package_version`。本地相同目录用 `scripts/package.py --dependency-dir <dir> --nativebase-package-version <version>`。两者都按所选版本、Admin 消费 ABI，以及 `runtime/s2sdk.json` 的完整 SDK 来源核验。NativeBase Release 资产仍由选定版本标签确定，只上传 `admin-<platform>.zip`。
-An approved CI run defaults to the NativeBase Release in `runtime/nativebase.json`; explicitly set `nativebase_package_version` for another candidate. Use `scripts/package.py --dependency-dir <dir> --nativebase-package-version <version>` with the same ZIPs locally. Both paths verify the selected provider version and Admin-consumed ABI, plus the full SDK source identity in `runtime/s2sdk.json`. The release tag selects the NativeBase source; only `admin-<platform>.zip` is uploaded.
+经授权手动运行 CI 时，组包步骤默认从 `runtime/nativebase.json` 选择 NativeBase Release；如选用另一候选，选择 `0.7.0` 或更高版本，并显式传 `nativebase_package_version`。本地相同目录用 `scripts/package.py --dependency-dir <dir> --nativebase-package-version <version>`。两者都按所选版本、Admin 消费 ABI，以及 `runtime/s2sdk.json` 的完整 SDK 来源核验。NativeBase Release 资产仍由选定版本标签确定，只上传 `admin-<platform>.zip`。
+An approved CI run defaults to the NativeBase Release in `runtime/nativebase.json`; for another candidate, set `nativebase_package_version` to `0.7.0` or later. Use `scripts/package.py --dependency-dir <dir> --nativebase-package-version <version>` with the same ZIPs locally. Both paths verify the selected provider version and Admin-consumed ABI, plus the full SDK source identity in `runtime/s2sdk.json`. The release tag selects the NativeBase source; only `admin-<platform>.zip` is uploaded.
 
 ---
 
@@ -54,7 +54,7 @@ An approved CI run defaults to the NativeBase Release in `runtime/nativebase.jso
 3. **配置与绑定维护 / Config & Bindings**：
    - 配置与双语翻译须符合 `configs/imomoe_admin/schemas/`，热重载仅在全部文件校验通过后替换状态。
    - Configs and translations must conform to `configs/imomoe_admin/schemas/`; reloads swap state atomically only when all files validate.
-   - 使用 `./scripts/generate-bindings.ps1 -Generator <plugify-gen> -S2SdkManifest <s2sdk.pplugin> -NativeBaseManifest <imomoe_native_base.pplugin> -PermissionsManifest <permissions.pplugin>` 依据服务端清单更新绑定。
+   - 使用 `./scripts/generate-bindings.ps1 -Generator <plugify-gen> -S2SdkManifest <s2sdk.pplugin> -NativeBaseManifest <imomoe_native_base.pplugin> -PermissionsManifest <permissions.pplugin>` 依据服务端清单更新绑定；使用 `plugify-gen 1.2.15`。
 
 ---
 

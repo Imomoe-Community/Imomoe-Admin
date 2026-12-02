@@ -28,7 +28,7 @@
 | :--- | :--- |
 | **Plugify Host** | `v3.1.0+` with Plugify Rust & Go language modules, PolyHook, Configs, and Translations. |
 | **S2SDK** | Runtime minimum `3.5.2`. Reproducible candidate builds pin fork `3.5.2@86efb99` (SourceSDK `e4e7260`), with the official `v3.5.2` export ABI and no custom exports. |
-| **NativeBase** | Runtime minimum: `0.4.0`. Default package pairing: `0.7.0`. The mouse menu requires `0.7.0` or later. Admin does not require FunRounds. |
+| **NativeBase** | Runtime minimum and default package pairing: `0.7.0`. Admin does not require FunRounds. |
 | **Permissions** | `permissions >=1.3.1`, `translations >=1.1.0`, `permissions-connector-s2 >=1.0.1`, and `permissions-storage >=1.0.3`. |
 | **ServerFixes (Optional)** | When `sf_noclip_reset 1` is enabled, use a build containing `Imomoe-ServerFixes-CS2 main@67232f8`, which includes noclip ownership support. |
 | **Chat Prefix (Optional)** | [Imomoe Chat Prefix](https://github.com/Imomoe-Community/Imomoe-Chat-Prefix) (`imomoe_chat_prefix >=0.1.0`). When absent, rules, help, and scheduled announcements are sent unprefixed. |
@@ -65,7 +65,7 @@ All 35 console commands, chat aliases, and default permission nodes are document
 
 - **Admin Menu**: Open the mouse menu with `!admin` in chat or `imomoe_admin` in the game console, even while dead. Choose a category, an action, then a player. Server & Match actions run directly. Back returns one level.
 - **Stay Open**: Every menu level has a **Close after action** checkbox, checked by default. Uncheck it to stay on the current page after actions. The preference follows your Steam connection. Set `menu.close_on_select: false` to make stay-open the default. Active freeze, noclip, mute, gag and silence appear next to player names.
-- **UI Addon**: Use NativeBase 0.7.0 or later and mount the updated [UI addon](ui-addon/README.md) on the server and client. If the menu is unavailable, direct commands such as `!slay`, `!freeze`, and `!kick` still work.
+- **UI Addon**: Mount the updated [UI addon](ui-addon/README.md) on the server and client. If the menu is unavailable, direct commands such as `!slay`, `!freeze`, and `!kick` still work.
 - **Bans & Unbans**: `imomoe_ban "player name" 2h <reason>` bans an online target; `imomoe_addban <SteamID64> 7d <reason>` records an offline ban (`0` = permanent; omitted uses configured default). Offline actions also load and compare `permissions` immunity. Clients receive CS2 native disconnect prompts while admins inspect reasons and expiry via `imomoe_banlist`.
 - **Comms & Selectors**: `!silence #slot:4 10m` applies both voice mute and text gag (requires both `imomoe.admin.mute` and `imomoe.admin.gag`). Use `#userid:12` to target an exact engine userid; bare `#12` matches both slot and userid and refuses execution if ambiguous.
 - **Admin Chat & Reports**: `!a <message>` or `say_team @<message>` routes exclusively to online admins holding `imomoe.admin.chat`. Player `say @<message>` and `!report <message>` forward to online admins and log to `data/reports.log` without leaking into public chat.

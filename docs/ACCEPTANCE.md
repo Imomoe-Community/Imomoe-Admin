@@ -21,7 +21,7 @@ cargo build --release --workspace --locked
 
 在隔离测试服验证时，先确认以下配套依赖满足基线要求：
 
-- **S2SDK / NativeBase**：运行最低分别为 `3.5.2` 和 `0.4.0`。核对 [SDK 源码锁](../runtime/s2sdk.json) 与[默认 NativeBase 配对](../runtime/nativebase.json)；鼠标菜单要求 NativeBase 0.7.0+，服务端与客户端均须挂载新版 [UI Addon](../ui-addon/README.md)。
+- **S2SDK / NativeBase**：运行最低分别为 `3.5.2` 和 `0.7.0`。核对 [SDK 源码锁](../runtime/s2sdk.json) 与[默认 NativeBase 配对](../runtime/nativebase.json)；鼠标菜单要求服务端与客户端均挂载新版 [UI Addon](../ui-addon/README.md)。
 - **ServerFixes（可选）**：启用 `sf_noclip_reset 1` 时，选用包含 `Imomoe-ServerFixes-CS2 main@67232f8` 的构建，该提交已合入 noclip 所有权协同。
 - **Permissions**：`permissions >=1.3.1`、`permissions-connector-s2 >=1.0.1`、`permissions-storage >=1.0.3`。Linux 使用官方包；Windows DLL 如缺 Go TLS `35b807d`，按 [权限组件复建与安装步骤](../README.md#权限组件复建--rebuild-permissions)无补丁重编。验收时在隔离 SQLite 中用有昵称和既定 lastvisit_at 的合成离线资料，检查 Admin 免疫放行与拒绝结果，并核对两个字段均不变。
 
@@ -70,7 +70,7 @@ cargo build --release --workspace --locked
 
 Confirm the isolated test server meets these runtime prerequisites:
 
-- **S2SDK / NativeBase**: Runtime floors are `3.5.2` and `0.4.0`. Check the [SDK source lock](../runtime/s2sdk.json) and [default NativeBase pairing](../runtime/nativebase.json); the mouse menu requires NativeBase 0.7.0 or later and the updated [UI addon](../ui-addon/README.md) mounted on the server and client.
+- **S2SDK / NativeBase**: Runtime floors are `3.5.2` and `0.7.0`. Check the [SDK source lock](../runtime/s2sdk.json) and [default NativeBase pairing](../runtime/nativebase.json); the mouse menu requires the updated [UI addon](../ui-addon/README.md) mounted on the server and client.
 - **ServerFixes (Optional)**: When `sf_noclip_reset 1` is enabled, use a build containing `Imomoe-ServerFixes-CS2 main@67232f8`, which includes noclip ownership support.
 - **Permissions**: `permissions >=1.3.1`, `permissions-connector-s2 >=1.0.1`, and `permissions-storage >=1.0.3`. Use the official packages on Linux. If the Windows DLLs lack Go TLS fix `35b807d`, follow the [unpatched rebuild steps](../README.md#权限组件复建--rebuild-permissions). In an isolated SQLite database, use synthetic offline profiles with known names and last visit timestamps; verify Admin's immunity allow/deny results and that both fields are unchanged.
 

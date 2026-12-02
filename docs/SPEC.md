@@ -20,7 +20,7 @@
 flowchart TD
     Perms["plugify-plugin-permissions + permissions-connector-s2<br/>（已安装底座：用户/组/继承/过期/原生 Immunity）"]
     S2SDK["s2sdk v3.5.2<br/>（引擎接口：Kick / 禁麦 / ServerCmd）"]
-    NativeBase["Imomoe-NativeBase-CS2 0.4.0<br/>（引擎 userid / 强制复活）"]
+    NativeBase["Imomoe-NativeBase-CS2 0.7.0+<br/>（引擎 userid / 强制复活 / HUD）"]
     Fixes["Imomoe-ServerFixes-CS2<br/>（聊天准入 / 语音修复 / noclip 恢复 / 换队限流）"]
     Prefix["imomoe_chat_prefix（可选）<br/>（统一聊天前缀）"]
 
@@ -119,7 +119,7 @@ flowchart TD
 #### 3.1 一期 S2SDK 依赖与二期接口
 
 1. **S2SDK（最低 3.5.2）**：[构建锁](../runtime/s2sdk.json)固定验收用的 fork 和 SourceSDK 提交；替换运行时按 Admin 实际使用的接口校验 ABI。`KickClient` 用原生原因码断连，消息用于服务端诊断；`GetClientListening` / `SetClientListening` 读写听者与发言者之间的语音覆盖；`ServerCommand` 执行固定的对局控制命令。
-2. **NativeBase（最低 0.4.0）**：`GetClientUserID` 供 `#userid:` 查找真实引擎 ID；`ForceRespawnClient` 供复活命令使用。候选版本是否可用由实际包的消费 ABI 验收确定。
+2. **NativeBase（最低 0.7.0）**：`GetClientUserID` 供 `#userid:` 查找真实引擎 ID；`ForceRespawnClient` 供复活命令使用。打包时用同一份 [NativeBase 绑定清单](../bindings/imomoe_native_base.pplugin) 核验实际依赖包中的命令与 HUD 接口。
 3. **管理菜单（0.4.0）**：`!admin` 直接打开 NativeBase 0.7.0+ 的 `custom_hud`。根菜单按权限显示玩家管理、通信管理、服务器与对局；玩家和通信动作进入目标页，服务器动作直接执行。返回键退回一级。冻结、穿墙、禁麦、禁言、双禁以目标当前状态决定执行或解除，并在名字前标注状态；双禁要求同时有禁麦、禁言权限。执行前复核权限、免疫、自指与连接身份。
 
 #### 3.2 与 `Imomoe-ServerFixes-CS2` 的协同约定
@@ -133,10 +133,10 @@ flowchart TD
 ### 四、分阶段实施路线
 
 1. **Phase 1（核心上线）**：
-   - 使用 NativeBase 0.4.0 的 `GetClientUserID` 和 `ForceRespawnClient`，并与已合入 noclip 所有权支持的 ServerFixes 协同；
+   - 使用 NativeBase 的 `GetClientUserID` 和 `ForceRespawnClient`，并与已合入 noclip 所有权支持的 ServerFixes 协同；
    - 建立 `Imomoe-Admin` Rust Core/Adapter 工程，实现 `plugify-plugin-permissions` 接入、目标选择器、`PunishmentStore`（SQLite + 文件降级）、上述全部一期命令与跨插件 API；
    - 完成双端构建、单元测试及隔离服[双人客户端验收](ACCEPTANCE.md#最后集中验收真实客户端)。
-2. **Phase 2（分类菜单与鼠标交互）**：Admin 持有 S2SDK 菜单句柄。每级菜单显示前调用可选的 `SetCustomHudMenuToggle`；「选择后关闭」默认取 `menu.close_on_select`（`true`）。偏好按经验证的 Steam 账号保存，换槽后仍有效，连接结束时清除。切换时更新 SDK 的关闭策略，并通过可选的 `RefreshCustomHudMenu` 原位刷新。连续操作保留当前页与行索引，离线目标原位禁用；目标状态与所选行不符时更换 HUD 并提示重新选择，丢弃旧画面的在途点击。死亡不关闭菜单。后端未注册、导出不可用或服务端未挂载 UI 资源时，用本地化聊天提示说明要求，直接管理命令不受影响。
+2. **Phase 2（分类菜单与鼠标交互）**：Admin 持有 S2SDK 菜单句柄。每级菜单显示前调用 `SetCustomHudMenuToggle`；「选择后关闭」默认取 `menu.close_on_select`（`true`）。偏好按经验证的 Steam 账号保存，换槽后仍有效，连接结束时清除。切换时更新 SDK 的关闭策略，并通过 `RefreshCustomHudMenu` 原位刷新。连续操作保留当前页与行索引，离线目标原位禁用；目标状态与所选行不符时更换 HUD 并提示重新选择，丢弃旧画面的在途点击。死亡不关闭菜单。后端未注册、导出不可用或服务端未挂载 UI 资源时，用本地化聊天提示说明要求，直接管理命令不受影响。
 3. **Phase 3+（独立扩展，按需启动）**：
    - 先建 `Imomoe-VoteManager`，再建 `Imomoe-MapManager`；
    - FunRounds 已可直接使用 `permissions` 检查管理命令；需要执行管理动作时，再考虑接入 Admin API。
@@ -211,7 +211,7 @@ Exported in `imomoe_admin.pplugin`:
 
 ### 3. Engine Extensions & Cross-Plugin Boundaries
 
-- **S2SDK / NativeBase**: Admin requires S2SDK `>=3.5.2` and NativeBase `>=0.4.0`. Reproducible validation pins the S2SDK fork `3.5.2@86efb99` (SourceSDK `e4e7260`); qualify a new runtime candidate by checking its package against the consumed ABI.
+- **S2SDK / NativeBase**: Admin requires S2SDK `>=3.5.2` and NativeBase `>=0.7.0`. Reproducible validation pins the S2SDK fork `3.5.2@86efb99` (SourceSDK `e4e7260`). Packaging checks the actual NativeBase ZIP against the [single consumer descriptor](../bindings/imomoe_native_base.pplugin) for both command and HUD imports.
 - **`Imomoe-ServerFixes-CS2` Cooperation**:
   - Gagging routes through S2SDK command listeners without double-hooking ServerFixes's chat admission hook.
   - `Imomoe-ServerFixes-CS2 main@67232f8` includes noclip ownership support so `sf_noclip_reset 1` preserves only Admin-owned `noclip` on the active pawn handle.
@@ -222,5 +222,5 @@ Exported in `imomoe_admin.pplugin`:
 ### 4. Roadmap
 
 1. **Phase 1**: Core moderation, `permissions` integration, SQLite/file stores, dual-platform builds, and [two-client live acceptance](ACCEPTANCE.md#final-multi-client-acceptance-checklist). General player menus work independently of Admin.
-2. **Phase 2 (Admin 0.4.0)**: `!admin` opens NativeBase 0.7.0+ `custom_hud` directly. Root categories and actions are permission-filtered. Player and comms actions open a target list; server actions run immediately. Back returns one level. Freeze, noclip, mute, gag and silence show their current state; silence requires both mute and gag permissions. Execution rechecks permission, immunity, self-targeting and connection identity. Every view configures the footer via the optional `SetCustomHudMenuToggle` before display. The checkbox defaults to `menu.close_on_select` (`true`); changes follow the authenticated Steam account across slot moves until its session ends. Clicking updates SDK close behavior and redraws in place via the optional `RefreshCustomHudMenu`. Stay-open preserves pages and row indices and disables departed targets. A stale target state opens a new HUD and asks the admin to select again so delayed clicks cannot apply the opposite action. Death does not close the menu. If the backend, exports or server-mounted UI resources are unavailable, chat explains the requirements and direct commands remain usable.
+2. **Phase 2 (Admin 0.4.0)**: `!admin` opens NativeBase 0.7.0+ `custom_hud` directly. Root categories and actions are permission-filtered. Player and comms actions open a target list; server actions run immediately. Back returns one level. Freeze, noclip, mute, gag and silence show their current state; silence requires both mute and gag permissions. Execution rechecks permission, immunity, self-targeting and connection identity. Every view configures the footer via `SetCustomHudMenuToggle` before display. The checkbox defaults to `menu.close_on_select` (`true`); changes follow the authenticated Steam account across slot moves until its session ends. Clicking updates SDK close behavior and redraws in place via `RefreshCustomHudMenu`. Stay-open preserves pages and row indices and disables departed targets. A stale target state opens a new HUD and asks the admin to select again so delayed clicks cannot apply the opposite action. Death does not close the menu. If the backend, exports or server-mounted UI resources are unavailable, chat explains the requirements and direct commands remain usable.
 3. **Phase 3+**: Standalone `Imomoe-VoteManager` and `Imomoe-MapManager`. FunRounds already checks command permissions directly through `permissions`; using Admin to execute moderation actions remains optional.

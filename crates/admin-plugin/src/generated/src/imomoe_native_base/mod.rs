@@ -3,6 +3,7 @@
 
 pub mod aliases;
 pub mod clients;
+pub mod customhud;
 pub mod delegates;
 pub mod enums;
 
@@ -10,6 +11,8 @@ pub mod enums;
 pub use aliases::*;
 #[allow(unused_imports)]
 pub use clients::*;
+#[allow(unused_imports)]
+pub use customhud::*;
 #[allow(unused_imports)]
 pub use delegates::*;
 #[allow(unused_imports)]
