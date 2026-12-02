@@ -17,6 +17,41 @@ use std::sync::RwLock;
 /// * `callback` - (function): Function callback.
 #[track_caller]
 #[allow(dead_code, non_snake_case)]
+pub fn OnClientSessionStart_Register(callback: OnClientSessionStartCallback) {
+    unsafe {
+        __s2sdk_OnClientSessionStart_Register
+            .expect("OnClientSessionStart_Register function was not found")(callback)
+    }
+}
+pub type _OnClientSessionStart_Register = unsafe extern "C" fn(OnClientSessionStartCallback);
+#[allow(dead_code, non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static mut __s2sdk_OnClientSessionStart_Register: Option<_OnClientSessionStart_Register> = None;
+
+/// Unregister callback to event.
+///
+/// # Arguments
+/// * `callback` - (function): Function callback.
+#[track_caller]
+#[allow(dead_code, non_snake_case)]
+pub fn OnClientSessionStart_Unregister(callback: OnClientSessionStartCallback) {
+    unsafe {
+        __s2sdk_OnClientSessionStart_Unregister
+            .expect("OnClientSessionStart_Unregister function was not found")(callback)
+    }
+}
+pub type _OnClientSessionStart_Unregister = unsafe extern "C" fn(OnClientSessionStartCallback);
+#[allow(dead_code, non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static mut __s2sdk_OnClientSessionStart_Unregister: Option<_OnClientSessionStart_Unregister> =
+    None;
+
+/// Register callback to event.
+///
+/// # Arguments
+/// * `callback` - (function): Function callback.
+#[track_caller]
+#[allow(dead_code, non_snake_case)]
 pub fn OnClientPutInServer_Register(callback: OnClientPutInServerCallback) {
     unsafe {
         __s2sdk_OnClientPutInServer_Register
@@ -79,6 +114,40 @@ pub type _OnClientDisconnect_Unregister = unsafe extern "C" fn(OnClientDisconnec
 #[allow(dead_code, non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static mut __s2sdk_OnClientDisconnect_Unregister: Option<_OnClientDisconnect_Unregister> = None;
+
+/// Register callback to event.
+///
+/// # Arguments
+/// * `callback` - (function): Function callback.
+#[track_caller]
+#[allow(dead_code, non_snake_case)]
+pub fn OnClientSessionEnd_Register(callback: OnClientSessionEndCallback) {
+    unsafe {
+        __s2sdk_OnClientSessionEnd_Register
+            .expect("OnClientSessionEnd_Register function was not found")(callback)
+    }
+}
+pub type _OnClientSessionEnd_Register = unsafe extern "C" fn(OnClientSessionEndCallback);
+#[allow(dead_code, non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static mut __s2sdk_OnClientSessionEnd_Register: Option<_OnClientSessionEnd_Register> = None;
+
+/// Unregister callback to event.
+///
+/// # Arguments
+/// * `callback` - (function): Function callback.
+#[track_caller]
+#[allow(dead_code, non_snake_case)]
+pub fn OnClientSessionEnd_Unregister(callback: OnClientSessionEndCallback) {
+    unsafe {
+        __s2sdk_OnClientSessionEnd_Unregister
+            .expect("OnClientSessionEnd_Unregister function was not found")(callback)
+    }
+}
+pub type _OnClientSessionEnd_Unregister = unsafe extern "C" fn(OnClientSessionEndCallback);
+#[allow(dead_code, non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static mut __s2sdk_OnClientSessionEnd_Unregister: Option<_OnClientSessionEnd_Unregister> = None;
 
 /// Register callback to event.
 ///

@@ -305,9 +305,18 @@ impl State {
     }
 
     pub fn owns_noclip(&self, slot: i32, handle: i32) -> bool {
+        self.owns_movement(slot, handle, sdk::MoveType::Noclip)
+    }
+
+    pub fn has_movement(&self, slot: i32, mode: sdk::MoveType) -> bool {
+        sdk::IsClientAlive(slot)
+            && engine::pawn(slot).is_some_and(|handle| self.owns_movement(slot, handle, mode))
+    }
+
+    fn owns_movement(&self, slot: i32, handle: i32, mode: sdk::MoveType) -> bool {
         self.movement.get(&slot).is_some_and(|owned| {
             owned.handle == handle
-                && owned.written == sdk::MoveType::Noclip
+                && owned.written == mode
                 && sdk::IsValidEntHandle(handle)
                 && sdk::GetEntityMoveType(handle) == owned.written
         })

@@ -113,6 +113,28 @@ pub type _SetMenuExitBackButton = unsafe extern "C" fn(MenuId, bool) -> bool;
 #[unsafe(no_mangle)]
 pub static mut __s2sdk_SetMenuExitBackButton: Option<_SetMenuExitBackButton> = None;
 
+/// Sets whether selecting an item automatically closes the menu display for that client. When disabled, the display stays open after MenuAction::Select and the handler is responsible for closing/redisplaying it if desired.
+///
+/// # Arguments
+/// * `id` - (uint32): The handle to the menu.
+/// * `enabled` - (bool): True to auto-close on selection (the default).
+///
+/// # Returns - (bool):
+/// True if the menu exists.
+#[track_caller]
+#[allow(dead_code, non_snake_case)]
+pub fn SetMenuCloseOnSelect(id: MenuId, enabled: bool) -> bool {
+    unsafe {
+        __s2sdk_SetMenuCloseOnSelect.expect("SetMenuCloseOnSelect function was not found")(
+            id, enabled,
+        )
+    }
+}
+pub type _SetMenuCloseOnSelect = unsafe extern "C" fn(MenuId, bool) -> bool;
+#[allow(dead_code, non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static mut __s2sdk_SetMenuCloseOnSelect: Option<_SetMenuCloseOnSelect> = None;
+
 /// Appends an item to the end of a menu.
 ///
 /// # Arguments
@@ -235,3 +257,20 @@ pub type _GetClientMenuOffset = unsafe extern "C" fn(i32) -> i32;
 #[allow(dead_code, non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static mut __s2sdk_GetClientMenuOffset: Option<_GetClientMenuOffset> = None;
+
+/// Advances the client's current menu display to the next page and redraws it.
+///
+/// # Arguments
+/// * `playerSlot` - (int32): The client's player slot.
+///
+/// # Returns - (bool):
+/// True if there was a next page to move to.
+#[track_caller]
+#[allow(dead_code, non_snake_case)]
+pub fn MenuNextPage(playerSlot: i32) -> bool {
+    unsafe { __s2sdk_MenuNextPage.expect("MenuNextPage function was not found")(playerSlot) }
+}
+pub type _MenuNextPage = unsafe extern "C" fn(i32) -> bool;
+#[allow(dead_code, non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static mut __s2sdk_MenuNextPage: Option<_MenuNextPage> = None;

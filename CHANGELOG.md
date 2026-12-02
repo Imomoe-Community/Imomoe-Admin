@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.3.0]
+
+### 简体中文
+
+- `!admin` 按玩家管理、通信管理、服务器与对局分组；只显示有权限的动作，返回键每次退回一级。
+- 冻结、穿墙、禁麦、禁言、双禁显示目标当前状态，并在同一行切换。服务器动作无需选人。
+- 根菜单可切换本次连接的「选择后关闭」。连续操作时，数字菜单保留当前页；NativeBase 0.6.1 鼠标菜单原位刷新，离线目标保留原行并禁用。
+
+### English
+
+- `!admin` groups permitted actions under Player Commands, Comms Commands, and Server & Match. Back returns one level; server actions run directly.
+- Freeze, noclip, mute, gag, and silence show each target’s current state and toggle from the same row.
+- Choose Close after action on the root menu to change the setting for this connection. Stay-open mode keeps the current page, refreshes the NativeBase 0.6.1 mouse menu in place, and disables departed targets without moving rows.
+
+---
+
 ## [0.2.0]
 
 ### 简体中文

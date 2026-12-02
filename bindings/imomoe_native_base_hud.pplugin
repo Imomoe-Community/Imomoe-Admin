@@ -1,6 +1,6 @@
 {
   "name": "imomoe_native_base",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "methods": [
     {
       "name": "RefreshCustomHudMenu",

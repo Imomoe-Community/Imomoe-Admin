@@ -661,6 +661,15 @@ fn teleport(from: i32, to: i32) -> bool {
     true
 }
 
+pub fn allows_self(state: &State, cmd: &Command, destination: bool) -> bool {
+    destination || state.config.admin.allow_self.contains(cmd.name)
+}
+
+pub fn menu_target_allowed(state: &State, actor: Actor, cmd: &Command, player: &Player) -> bool {
+    (actor != Actor::Player(player.slot) || (cmd.name != "goto" && allows_self(state, cmd, false)))
+        && engine::can_affect(actor, player.steam_id, player.bot)
+}
+
 fn select<'a>(
     state: &State,
     actor: Actor,
@@ -672,7 +681,7 @@ fn select<'a>(
 ) -> Vec<&'a Player> {
     let policy = Policy {
         allow_many: multi,
-        allow_self: allow_self || state.config.admin.allow_self.contains(cmd.name),
+        allow_self: allows_self(state, cmd, allow_self),
     };
     match target::select(query, actor, players, policy, |p| {
         engine::can_affect(actor, p.steam_id, p.bot)

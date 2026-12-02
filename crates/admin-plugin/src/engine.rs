@@ -232,7 +232,7 @@ pub fn custom_hud_refresh() -> Option<RefreshCustomHudMenu> {
     };
     // The language module does not clear optional imports on provider unload.
     unsafe { __imomoe_native_base_RefreshCustomHudMenu }
-        .filter(|_| plugify::is_loaded(view("imomoe_native_base"), view(">=0.6.0")))
+        .filter(|_| plugify::is_loaded(view("imomoe_native_base"), view(">=0.6.1")))
 }
 
 pub fn require_bindings() -> Result<(), Box<dyn std::error::Error>> {
@@ -252,7 +252,9 @@ pub fn require_bindings() -> Result<(), Box<dyn std::error::Error>> {
         __s2sdk_EntPointerToEntHandle, __s2sdk_PrintToChat, __s2sdk_PrintToChatColored, __s2sdk_PrintToServer,
         __s2sdk_PrintCentreHtml, __s2sdk_KickClient, __s2sdk_GetClientListening, __s2sdk_SetClientListening,
         __s2sdk_OnClientAuthenticated_Register, __s2sdk_OnClientAuthenticated_Unregister,
-        __s2sdk_OnClientDisconnect_Register, __s2sdk_OnClientDisconnect_Unregister, __s2sdk_OnClientPutInServer_Register, __s2sdk_OnClientPutInServer_Unregister,
+        __s2sdk_OnClientDisconnect_Register, __s2sdk_OnClientDisconnect_Unregister,
+        __s2sdk_OnClientSessionStart_Register, __s2sdk_OnClientSessionStart_Unregister, __s2sdk_OnClientSessionEnd_Register,
+        __s2sdk_OnClientSessionEnd_Unregister, __s2sdk_OnClientPutInServer_Register, __s2sdk_OnClientPutInServer_Unregister,
         __s2sdk_OnMapEnd_Register, __s2sdk_OnMapEnd_Unregister,
         __s2sdk_OnGameFrame_Register, __s2sdk_OnGameFrame_Unregister,
         __s2sdk_OnEntityDeleted_Register, __s2sdk_OnEntityDeleted_Unregister,
@@ -264,9 +266,9 @@ pub fn require_bindings() -> Result<(), Box<dyn std::error::Error>> {
         __s2sdk_GetConVarValue, __s2sdk_SetConVarValue, __s2sdk_ServerCommand,
         __s2sdk_HookEvent, __s2sdk_UnhookEvent, __s2sdk_GetEventPlayerSlot, __s2sdk_IsClientAuthorized,
         __s2sdk_IsMenuTypeRegistered, __s2sdk_CreateMenu, __s2sdk_DestroyMenu,
-        __s2sdk_SetMenuPagination, __s2sdk_SetMenuExitBackButton, __s2sdk_AddMenuItem,
+        __s2sdk_SetMenuPagination, __s2sdk_SetMenuExitBackButton, __s2sdk_SetMenuCloseOnSelect, __s2sdk_AddMenuItem,
         __s2sdk_SetMenuItemDisplay, __s2sdk_SetMenuItemStyle,
-        __s2sdk_DisplayMenu, __s2sdk_GetClientMenu, __s2sdk_GetClientMenuOffset
+        __s2sdk_DisplayMenu, __s2sdk_MenuNextPage, __s2sdk_GetClientMenu, __s2sdk_GetClientMenuOffset
     );
     require!(native: __imomoe_native_base_GetClientUserID, __imomoe_native_base_ForceRespawnClient);
     require!(perm: __permissions_HasPermission, __permissions_CanAffectUser, __permissions_LoadUser);

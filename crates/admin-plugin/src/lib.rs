@@ -43,8 +43,10 @@ thread_local! {
 }
 
 enum Lifecycle {
-    Authenticated(i32, u64),
+    ConnectionObserved(i32, menu::ConnectionSnapshot),
+    SessionStart(i32, menu::ConnectionSnapshot),
     Disconnect(i32),
+    SessionEnd(i32, menu::ConnectionSnapshot),
     Death(i32),
     Deleted(i32),
     MapEnd,
@@ -103,6 +105,8 @@ impl Hooks {
         s2sdk::OnClientAuthenticated_Register(on_authenticated);
         s2sdk::OnClientPutInServer_Register(on_put_in_server);
         s2sdk::OnClientDisconnect_Register(on_disconnect);
+        s2sdk::OnClientSessionStart_Register(on_session_start);
+        s2sdk::OnClientSessionEnd_Register(on_session_end);
         s2sdk::OnEntityDeleted_Register(on_deleted);
         s2sdk::OnMapEnd_Register(on_map_end);
         s2sdk::OnGameFrame_Register(on_frame);
@@ -115,6 +119,8 @@ impl Hooks {
             s2sdk::OnGameFrame_Unregister(on_frame);
             s2sdk::OnMapEnd_Unregister(on_map_end);
             s2sdk::OnEntityDeleted_Unregister(on_deleted);
+            s2sdk::OnClientSessionEnd_Unregister(on_session_end);
+            s2sdk::OnClientSessionStart_Unregister(on_session_start);
             s2sdk::OnClientDisconnect_Unregister(on_disconnect);
             s2sdk::OnClientPutInServer_Unregister(on_put_in_server);
             s2sdk::OnClientAuthenticated_Unregister(on_authenticated);
@@ -164,10 +170,12 @@ fn start() -> Result<()> {
         }
         with_state(|state| {
             for slot in 0..s2sdk::GetMaxClients() {
-                if let Some(id) = engine::connected_account(slot)
-                    && let Err(error) = state.enforce_ban(slot, id)
-                {
-                    plugify::error!("imomoe_admin hot-load ban check: {}", error);
+                if let Some(id) = engine::connected_account(slot) {
+                    let live = menu::ConnectionSnapshot::with_account(slot, Some(id));
+                    state.menus.observe_connection(slot, live);
+                    if let Err(error) = state.enforce_ban(slot, id) {
+                        plugify::error!("imomoe_admin hot-load ban check: {}", error);
+                    }
                 }
             }
         });
@@ -209,8 +217,11 @@ fn with_state<T>(run: impl FnOnce(&mut State) -> T) -> Option<T> {
             }
             for event in pending {
                 match event {
-                    Lifecycle::Authenticated(slot, id) => {
-                        if let Err(error) = state.enforce_ban(slot, id) {
+                    Lifecycle::ConnectionObserved(slot, live) => {
+                        state.menus.observe_connection(slot, live);
+                        if let Some(id) = live.account
+                            && let Err(error) = state.enforce_ban(slot, id)
+                        {
                             plugify::error!("imomoe_admin authorization check: {}", error);
                         }
                     }
@@ -218,6 +229,8 @@ fn with_state<T>(run: impl FnOnce(&mut State) -> T) -> Option<T> {
                         state.menus.disconnect(slot);
                         state.cleanup_slot(slot);
                     }
+                    Lifecycle::SessionStart(slot, live) => state.menus.start_connection(slot, live),
+                    Lifecycle::SessionEnd(slot, live) => state.menus.end_connection(slot, live),
                     Lifecycle::Death(slot) => {
                         state.menus.close_hud(slot);
                         state.restore_movement(slot);
@@ -371,20 +384,40 @@ fn handle_say(slot: i32, name: &str, unquoted: &str) -> ResultType {
 
 unsafe extern "C" fn on_authenticated(slot: i32, steam_id: u64) {
     boundary("authenticate", (), || {
-        lifecycle(Lifecycle::Authenticated(slot, steam_id))
+        let live = menu::ConnectionSnapshot::with_account(slot, Some(steam_id));
+        lifecycle(Lifecycle::ConnectionObserved(slot, live));
     });
 }
 
 unsafe extern "C" fn on_put_in_server(slot: i32) {
     boundary("put in server", (), || {
-        if let Some(id) = engine::connected_account(slot) {
-            lifecycle(Lifecycle::Authenticated(slot, id));
-        }
+        let live = menu::ConnectionSnapshot::with_account(slot, engine::connected_account(slot));
+        lifecycle(Lifecycle::ConnectionObserved(slot, live));
     })
 }
 
 unsafe extern "C" fn on_disconnect(slot: i32, _reason: NetworkDisconnectionReason) {
     boundary("disconnect", (), || lifecycle(Lifecycle::Disconnect(slot)));
+}
+
+unsafe extern "C" fn on_session_start(slot: i32) {
+    boundary("session start", (), || {
+        lifecycle(Lifecycle::SessionStart(
+            slot,
+            menu::ConnectionSnapshot::with_account(slot, None),
+        ))
+    });
+}
+
+unsafe extern "C" fn on_session_end(slot: i32, _reason: NetworkDisconnectionReason) {
+    boundary("session end", (), || {
+        // Capture the identity before S2SDK resets this connection, even when
+        // the event is queued behind a command holding State.
+        lifecycle(Lifecycle::SessionEnd(
+            slot,
+            menu::ConnectionSnapshot::at(slot),
+        ));
+    });
 }
 
 unsafe extern "C" fn on_death(_name: &Str, event: usize, _broadcast: bool) -> ResultType {

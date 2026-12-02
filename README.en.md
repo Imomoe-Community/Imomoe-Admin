@@ -28,7 +28,7 @@
 | :--- | :--- |
 | **Plugify Host** | `v3.1.0+` with Plugify Rust & Go language modules, PolyHook, Configs, and Translations. |
 | **S2SDK** | Runtime minimum `3.5.2`. Reproducible candidate builds pin fork `3.5.2@86efb99` (SourceSDK `e4e7260`), with the official `v3.5.2` export ABI and no custom exports. |
-| **NativeBase** | Runtime minimum `0.4.0`; the consumed ABI is verified against both `0.4.0` and `0.5.0` packages. Admin can be installed without FunRounds. |
+| **NativeBase** | Runtime minimum `0.4.0`. The mouse menu requires `0.6.1` or later; packaging defaults to `0.4.0`. Admin does not require FunRounds. |
 | **Permissions** | `permissions >=1.3.1`, `translations >=1.1.0`, `permissions-connector-s2 >=1.0.1`, and `permissions-storage >=1.0.3`. |
 | **ServerFixes (Optional)** | When `sf_noclip_reset 1` is enabled, use a build containing `Imomoe-ServerFixes-CS2 main@67232f8`, which includes noclip ownership support. |
 | **Chat Prefix (Optional)** | [Imomoe Chat Prefix](https://github.com/Imomoe-Community/Imomoe-Chat-Prefix) (`imomoe_chat_prefix >=0.1.0`). When absent, rules, help, and scheduled announcements are sent unprefixed. |
@@ -61,8 +61,9 @@ python scripts/package.py --platform windows-x64 --binary target/release/imomoe_
 
 All 35 console commands, chat aliases, and default permission nodes are documented in [docs/SPEC.md](docs/SPEC.md#english):
 
-- **Admin Menu**: Open with `!admin` in chat or `imomoe_admin` in the game console. Choose an action, then a player. Without the UI addon, type the shown digits in chat; `0` goes back or exits.
-- **Mouse Menu**: With NativeBase 0.6.0+ and the [UI addon](ui-addon/README.md) loaded by both server and client, use `!admin hud` to enable mouse menus for this connection and map. Use `!admin chat` to return to digits. The server can require digits via `menu.backend: "chat"`; the default `"auto"` keeps digits until the client confirms and whenever the HUD backend is unavailable. Both backends recheck command permissions, immunity, and target identity before acting.
+- **Admin Menu**: Open with `!admin` in chat or `imomoe_admin` in the game console. Choose a category, then an action and a player. Server & Match actions run directly. Type digits in chat; `0` goes back one level or exits.
+- **Stay Open**: In 0.3.0 the menu closes after an action by default. Use **Close after action** on the root menu to change it for this connection. Set `menu.close_on_select: false` in `admin.jsonc` to make stay-open the default. Active freeze, noclip, mute, gag, and silence appear next to the player’s name.
+- **Mouse Menu**: With NativeBase 0.6.1+ and the [UI addon](ui-addon/README.md) mounted on both ends, use `!admin hud` to enable the mouse menu for this connection and map. Use `!admin chat` to return to digits. The server can require digits with `menu.backend: "chat"`; the default `"auto"` uses digits until the client confirms and whenever the mouse menu is unavailable.
 - **Bans & Unbans**: `imomoe_ban "player name" 2h <reason>` bans an online target; `imomoe_addban <SteamID64> 7d <reason>` records an offline ban (`0` = permanent; omitted uses configured default). Offline actions also load and compare `permissions` immunity. Clients receive CS2 native disconnect prompts while admins inspect reasons and expiry via `imomoe_banlist`.
 - **Comms & Selectors**: `!silence #slot:4 10m` applies both voice mute and text gag (requires both `imomoe.admin.mute` and `imomoe.admin.gag`). Use `#userid:12` to target an exact engine userid; bare `#12` matches both slot and userid and refuses execution if ambiguous.
 - **Admin Chat & Reports**: `!a <message>` or `say_team @<message>` routes exclusively to online admins holding `imomoe.admin.chat`. Player `say @<message>` and `!report <message>` forward to online admins and log to `data/reports.log` without leaking into public chat.

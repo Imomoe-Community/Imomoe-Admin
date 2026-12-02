@@ -22,21 +22,23 @@ const DEPUTY: &str = "Deputy Admin";
 const PLAYER: &str = "Player With Spaces";
 const PAWN: i32 = 0x10042;
 const CLIENTS: i32 = 4;
+const ROSTER_CLIENTS: usize = 11;
 
 struct World {
     messages: Vec<(i32, String)>,
     permission_reads: Vec<(u64, String)>,
     name_reads: Vec<i32>,
-    panels: Vec<(i32, String)>,
     accounts: [u64; 4],
+    authorization_lost: Option<i32>,
     zh_slot: Option<i32>,
     revoked_mute: Option<u64>,
     slapped: Vec<i32>,
     names: [String; 4],
     health: [i32; 4],
     deputy_slap: bool,
+    blocked_target: Option<u64>,
     kicks: Vec<(i32, Reason, String)>,
-    voice: [[ListenOverride; 4]; 4],
+    voice: [[ListenOverride; ROSTER_CLIENTS]; ROSTER_CLIENTS],
     cvar_reads: Vec<u64>,
     cvar_writes: Vec<(u64, String)>,
     freezetime: String,
@@ -90,6 +92,9 @@ unsafe extern "C" fn max_clients() -> i32 {
 unsafe extern "C" fn present(slot: i32) -> bool {
     (0..CLIENTS).contains(&slot)
 }
+unsafe extern "C" fn authorized(slot: i32) -> bool {
+    (0..CLIENTS).contains(&slot) && world(|w| w.authorization_lost != Some(slot))
+}
 unsafe extern "C" fn user_id(slot: i32) -> i32 {
     slot + 10
 }
@@ -120,9 +125,6 @@ unsafe extern "C" fn language(slot: i32) -> Str {
     } else {
         "en"
     })
-}
-unsafe extern "C" fn center(slot: i32, html: &Str, _: i32) {
-    world(|w| w.panels.push((slot, html.as_str().into())));
 }
 unsafe extern "C" fn push(slot: i32, _: &Vec3) {
     world(|w| w.slapped.push(slot));
@@ -170,7 +172,7 @@ unsafe extern "C" fn permission(id: u64, node: &Str) -> perm::Status {
     }
 }
 unsafe extern "C" fn immunity(actor: u64, target: u64) -> perm::Status {
-    if actor <= target {
+    if actor <= target && world(|w| w.blocked_target != Some(target)) {
         perm::Status::Allow
     } else {
         perm::Status::Disallow
@@ -251,16 +253,17 @@ impl Session {
             messages: Vec::new(),
             permission_reads: Vec::new(),
             name_reads: Vec::new(),
-            panels: Vec::new(),
             accounts: [ACCOUNT, ACCOUNT + 1, ACCOUNT + 2, ACCOUNT + 3],
+            authorization_lost: None,
             zh_slot: None,
             revoked_mute: None,
             slapped: Vec::new(),
             names: [OP, DEPUTY, PLAYER, "Training Bot"].map(str::to_owned),
             health: [100; 4],
             deputy_slap: false,
+            blocked_target: None,
             kicks: Vec::new(),
-            voice: [[ListenOverride::Default; 4]; 4],
+            voice: [[ListenOverride::Default; ROSTER_CLIENTS]; ROSTER_CLIENTS],
             cvar_reads: Vec::new(),
             cvar_writes: Vec::new(),
             freezetime: "5".into(),
@@ -275,7 +278,7 @@ impl Session {
             sdk::__s2sdk_GetMaxClients = Some(max_clients);
             sdk::__s2sdk_IsClientConnected = Some(present);
             sdk::__s2sdk_IsClientInGame = Some(present);
-            sdk::__s2sdk_IsClientAuthorized = Some(present);
+            sdk::__s2sdk_IsClientAuthorized = Some(authorized);
             sdk::__s2sdk_IsClientSourceTV = Some(not_in_game);
             sdk::__s2sdk_IsFakeClient = Some(fake);
             sdk::__s2sdk_GetClientSteamID64 = Some(account);
@@ -289,7 +292,6 @@ impl Session {
             sdk::__s2sdk_GetClientLanguageCode = Some(language);
             sdk::__s2sdk_PrintToChat = Some(chat);
             sdk::__s2sdk_PrintToServer = Some(console);
-            sdk::__s2sdk_PrintCentreHtml = Some(center);
             sdk::__s2sdk_ApplyAbsVelocityImpulseToClient = Some(push);
             sdk::__s2sdk_KickClient = Some(kick);
             sdk::__s2sdk_GetClientListening = Some(listen);
@@ -387,160 +389,6 @@ fn say(slot: i32, text: &str) -> sdk::ResultType {
     admin::handle_say(slot, "say", text)
 }
 
-fn panel(slot: i32) -> String {
-    world(|w| {
-        w.panels
-            .iter()
-            .rev()
-            .find(|(player, _)| *player == slot)
-            .unwrap()
-            .1
-            .clone()
-    })
-}
-
-#[test]
-fn text_menu_routes_paged_choices_per_player_and_runs_existing_actions() {
-    let session = Session::start();
-    use sdk::ResultType::{Continue, Stop};
-    world(|w| w.zh_slot = Some(0));
-
-    assert_eq!(say(2, "1"), Continue);
-    assert_eq!(say(2, "!admin"), Stop);
-    assert_eq!(messages(), [(2, "Permission denied.".into())]);
-    assert!(world(|w| w.panels.is_empty()));
-    let menu_reads = world(|w| std::mem::take(&mut w.permission_reads));
-    assert_eq!(
-        menu_reads.len(),
-        menu_reads.iter().collect::<HashSet<_>>().len()
-    );
-    assert_eq!(say(0, "!admin"), Stop);
-    assert!(panel(0).contains("管理菜单") && panel(0).contains("9. 下一页"));
-    run(Actor::Player(1), "IMOMOE_ADMIN");
-    let first = panel(1);
-    assert!(first.contains("Mute voice") && !first.contains("Slap"));
-    assert_eq!(say(1, "9"), Continue);
-    assert_eq!(say(0, "9"), Stop);
-    assert!(panel(0).contains("拉到身边") && panel(0).contains("8. 上一页"));
-    assert_eq!(panel(1), first);
-    assert_eq!(say(2, "1"), Continue);
-    assert_eq!(say(1, "10"), Continue);
-    assert_eq!(say(1, "1 extra"), Continue);
-    assert_eq!(say(1, "!admins"), Stop);
-    assert!(
-        messages()
-            .iter()
-            .any(|(slot, text)| *slot == 1 && text.contains(OP))
-    );
-
-    assert_eq!(say(1, "1"), Stop);
-    assert!(panel(1).contains("Choose player") && panel(1).contains(PLAYER));
-    assert!(!panel(1).contains("Training Bot"));
-    assert_eq!(say(1, "0"), Stop);
-    assert_eq!(panel(1), first);
-    assert_eq!(say(1, "1"), Stop);
-    assert_eq!(say(1, "2"), Stop);
-    assert_eq!(panel(1), " ");
-    assert_eq!(say(1, "2"), Continue);
-    assert!(messages().contains(&(1, format!("Applied: mute · {PLAYER}"))));
-    admin::with_state(|state| {
-        let rows = state
-            .store
-            .active(ACCOUNT + 2, crate::state::now())
-            .unwrap();
-        let mute = rows.iter().find(|row| row.kind == Kind::Mute).unwrap();
-        assert_eq!(mute.actor, Some(ACCOUNT + 1));
-        assert_eq!(mute.expires_at.unwrap() - mute.created_at, 600);
-    })
-    .unwrap();
-    let audit = fs::read_to_string(session.dir.path().join("data/audit.log")).unwrap();
-    assert!(audit.lines().any(|line| {
-        let e: serde_json::Value = serde_json::from_str(line).unwrap();
-        e["command"] == "mute" && e["target"] == PLAYER && e["actor"] == ACCOUNT + 1
-    }));
-
-    assert_eq!(say(0, "8"), Stop);
-    world(|w| w.alive[2] = false);
-    assert_eq!(say(0, "1"), Stop);
-    assert!(panel(0).contains(PLAYER));
-    world(|w| {
-        w.name_reads.clear();
-        w.names[2] = "Back in play".into();
-        w.alive[2] = true;
-    });
-    assert_eq!(say(0, "3"), Stop);
-    assert_eq!(world(|w| w.slapped.clone()), [2]);
-    assert!(
-        messages()
-            .iter()
-            .any(|(_, line)| line.contains("Back in play"))
-    );
-    assert_eq!(world(|w| w.name_reads.clone()), [2]);
-    assert_eq!(say(0, "!admin"), Stop);
-    assert_eq!(say(0, "0"), Stop);
-    assert_eq!(say(0, "1"), Continue);
-}
-
-#[test]
-fn a_menu_pick_uses_the_authenticated_account_or_a_valid_bot_userid() {
-    let _session = Session::start();
-    unsafe extern "C" fn unavailable_userid(_: i32) -> i32 {
-        -1
-    }
-    unsafe {
-        admin::imomoe_native_base::__imomoe_native_base_GetClientUserID = Some(unavailable_userid)
-    };
-    for digit in ["4", "3"] {
-        assert_eq!(say(0, "!admin"), sdk::ResultType::Stop);
-        assert_eq!(say(0, "1"), sdk::ResultType::Stop);
-        assert_eq!(say(0, digit), sdk::ResultType::Stop);
-    }
-    assert!(messages().contains(&(0, "No matching player.".into())));
-    assert_eq!(world(|w| w.slapped.clone()), [2]);
-}
-
-#[test]
-fn text_menu_rechecks_permission_and_immunity_and_never_retargets_a_departed_player() {
-    let _session = Session::start();
-    use sdk::ResultType::{Continue, Stop};
-
-    assert_eq!(say(1, "!admin"), Stop);
-    assert_eq!(say(1, "1"), Stop);
-    assert_eq!(say(1, "1"), Stop);
-    assert!(messages().contains(&(1, format!("Not allowed to target: {OP}"))));
-    assert!(!admin::IsClientMuted(0));
-
-    assert_eq!(say(1, "!admin"), Stop);
-    assert_eq!(say(1, "1"), Stop);
-    world(|w| {
-        w.revoked_mute = Some(ACCOUNT + 1);
-        w.name_reads.clear();
-    });
-    assert_eq!(say(1, "2"), Stop);
-    assert_eq!(messages(), [(1, "Permission denied.".into())]);
-    assert!(
-        world(|w| w.name_reads.is_empty()),
-        "checking the chosen connection does not need player profiles"
-    );
-    assert!(!admin::IsClientMuted(2));
-
-    world(|w| w.revoked_mute = None);
-    assert_eq!(say(1, "!admin"), Stop);
-    assert_eq!(say(1, "1"), Stop);
-    admin::lifecycle(admin::Lifecycle::Disconnect(2));
-    // Reuse both the slot and userid for a new account before the digit arrives.
-    world(|w| w.accounts[2] = ACCOUNT + 9);
-    assert_eq!(say(1, "2"), Stop);
-    assert_eq!(messages(), [(1, "No matching player.".into())]);
-    assert!(!admin::IsClientMuted(2));
-
-    assert_eq!(say(1, "!admin"), Stop);
-    admin::lifecycle(admin::Lifecycle::Disconnect(1));
-    assert_eq!(say(1, "1"), Continue);
-    assert_eq!(say(0, "!admin"), Stop);
-    admin::lifecycle(admin::Lifecycle::MapEnd);
-    assert_eq!(say(0, "1"), Continue);
-}
 #[test]
 fn chat_slap_preserves_explicit_targets_and_resolves_full_unquoted_nicknames() {
     let session = Session::start();

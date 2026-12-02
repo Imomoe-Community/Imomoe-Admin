@@ -15,15 +15,16 @@ $names = @{
         'GetClientName','GetClientTeam','GetClientSteamID64','GetClientLanguageCode','GetClientPawn','EntPointerToEntHandle',
         'PrintToChat','PrintToChatColored','PrintToServer','PrintCentreHtml','KickClient','GetClientListening','SetClientListening',
         'OnClientAuthenticated_Register','OnClientAuthenticated_Unregister','OnClientDisconnect_Register',
-        'OnClientDisconnect_Unregister','OnClientPutInServer_Register','OnClientPutInServer_Unregister','OnMapEnd_Register','OnMapEnd_Unregister','OnGameFrame_Register',
+        'OnClientDisconnect_Unregister','OnClientSessionStart_Register','OnClientSessionStart_Unregister',
+        'OnClientSessionEnd_Register','OnClientSessionEnd_Unregister','OnClientPutInServer_Register','OnClientPutInServer_Unregister','OnMapEnd_Register','OnMapEnd_Unregister','OnGameFrame_Register',
         'OnGameFrame_Unregister','OnEntityDeleted_Register','OnEntityDeleted_Unregister',
         'ForcePlayerSuicide','ChangeClientTeam','SwitchClientTeam','GetClientHealth',
         'SetClientHealth','ApplyAbsVelocityImpulseToClient','GetClientAbsOrigin','SetClientAbsOrigin',
         'GetEntityMoveType','SetEntityMoveType','IsValidEntHandle','FindConVar','IsConVarFlagSet',
         'GetConVarValue','SetConVarValue','ServerCommand','HookEvent','UnhookEvent',
         'GetEventPlayerSlot','IsMenuTypeRegistered','CreateMenu','DestroyMenu','SetMenuPagination',
-        'SetMenuExitBackButton','AddMenuItem','SetMenuItemDisplay','SetMenuItemStyle',
-        'DisplayMenu','GetClientMenu','GetClientMenuOffset'
+        'SetMenuExitBackButton','SetMenuCloseOnSelect','AddMenuItem','SetMenuItemDisplay','SetMenuItemStyle',
+        'DisplayMenu','MenuNextPage','GetClientMenu','GetClientMenuOffset'
     )
     imomoe_native_base = @('GetClientUserID','ForceRespawnClient')
     permissions = @('HasPermission','CanAffectUser','LoadUser')

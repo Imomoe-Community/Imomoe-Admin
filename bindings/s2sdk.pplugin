@@ -1135,6 +1135,33 @@
       "description": "Sets whether the menu shows a \"back\" option in place of the exit option. Selecting it cancels the display with MenuCancelReason::ExitBack instead of MenuCancelReason::Exit, which a handler can use to redisplay a parent menu (SourceMod-style ExitBack)."
     },
     {
+      "name": "SetMenuCloseOnSelect",
+      "funcName": "SetMenuCloseOnSelect",
+      "paramTypes": [
+        {
+          "name": "id",
+          "type": "uint32",
+          "ref": false,
+          "description": "The handle to the menu.",
+          "alias": {
+            "name": "MenuId"
+          }
+        },
+        {
+          "name": "enabled",
+          "type": "bool",
+          "ref": false,
+          "description": "True to auto-close on selection (the default)."
+        }
+      ],
+      "retType": {
+        "type": "bool",
+        "description": "True if the menu exists."
+      },
+      "group": "Menus",
+      "description": "Sets whether selecting an item automatically closes the menu display for that client. When disabled, the display stays open after MenuAction::Select and the handler is responsible for closing/redisplaying it if desired."
+    },
+    {
       "name": "AddMenuItem",
       "funcName": "AddMenuItem",
       "paramTypes": [
@@ -1314,6 +1341,60 @@
       "description": "Gets the index of the first item shown on the client's current page."
     },
     {
+      "name": "MenuNextPage",
+      "funcName": "MenuNextPage",
+      "paramTypes": [
+        {
+          "name": "playerSlot",
+          "type": "int32",
+          "ref": false,
+          "description": "The client's player slot."
+        }
+      ],
+      "retType": {
+        "type": "bool",
+        "description": "True if there was a next page to move to."
+      },
+      "group": "Menus",
+      "description": "Advances the client's current menu display to the next page and redraws it."
+    },
+    {
+      "name": "OnClientSessionStart_Register",
+      "group": "Listeners",
+      "description": "Register callback to event.",
+      "funcName": "OnClientSessionStart_Register",
+      "paramTypes": [
+        {
+          "name": "callback",
+          "type": "function",
+          "ref": false,
+          "description": "Function callback.",
+          "prototype": "OnClientSessionStartCallback"
+        }
+      ],
+      "retType": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "OnClientSessionStart_Unregister",
+      "group": "Listeners",
+      "description": "Unregister callback to event.",
+      "funcName": "OnClientSessionStart_Unregister",
+      "paramTypes": [
+        {
+          "name": "callback",
+          "type": "function",
+          "ref": false,
+          "description": "Function callback.",
+          "prototype": "OnClientSessionStartCallback"
+        }
+      ],
+      "retType": {
+        "type": "void"
+      }
+    },
+    {
       "name": "OnClientPutInServer_Register",
       "group": "Listeners",
       "description": "Register callback to event.",
@@ -1379,6 +1460,42 @@
           "ref": false,
           "description": "Function callback.",
           "prototype": "OnClientDisconnectCallback"
+        }
+      ],
+      "retType": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "OnClientSessionEnd_Register",
+      "group": "Listeners",
+      "description": "Register callback to event.",
+      "funcName": "OnClientSessionEnd_Register",
+      "paramTypes": [
+        {
+          "name": "callback",
+          "type": "function",
+          "ref": false,
+          "description": "Function callback.",
+          "prototype": "OnClientSessionEndCallback"
+        }
+      ],
+      "retType": {
+        "type": "void"
+      }
+    },
+    {
+      "name": "OnClientSessionEnd_Unregister",
+      "group": "Listeners",
+      "description": "Unregister callback to event.",
+      "funcName": "OnClientSessionEnd_Unregister",
+      "paramTypes": [
+        {
+          "name": "callback",
+          "type": "function",
+          "ref": false,
+          "description": "Function callback.",
+          "prototype": "OnClientSessionEndCallback"
         }
       ],
       "retType": {
@@ -1620,6 +1737,22 @@
       }
     },
     {
+      "name": "OnClientSessionStartCallback",
+      "funcName": "OnClientSessionStartCallback",
+      "description": "Called once when a client connection starts, for players (after OnClientConnect accepted them) and bots alike, right after the player_connect event and before OnClientPutInServer. Paired with OnClientSessionEnd. For clients already connected when the plugins are loaded it is called right before their OnClientPutInServer. A map change can move a player to another slot during the session, so keep per-player data by SteamID rather than by slot.",
+      "paramTypes": [
+        {
+          "name": "playerSlot",
+          "type": "int32",
+          "description": "The player slot"
+        }
+      ],
+      "retType": {
+        "type": "void",
+        "description": ""
+      }
+    },
+    {
       "name": "OnClientPutInServerCallback",
       "funcName": "OnClientPutInServerCallback",
       "description": "Called when a client is entering the game.",
@@ -1639,6 +1772,28 @@
       "name": "OnClientDisconnectCallback",
       "funcName": "OnClientDisconnectCallback",
       "description": "Called when a client leaves the current map, for players and bots, before the player_disconnect event. Paired with OnClientPutInServer: a player staying through a map change gets it too, with the reason NETWORK_DISCONNECT_SHUTDOWN. It can also come without OnClientPutInServer if the client leaves before entering the game. Use OnClientSessionEnd for the end of the connection. The controller and pawn are unavailable once the callbacks return.",
+      "paramTypes": [
+        {
+          "name": "playerSlot",
+          "type": "int32",
+          "description": "The player slot"
+        },
+        {
+          "name": "reason",
+          "type": "int32",
+          "description": "The reason for disconnect",
+          "enum": "NetworkDisconnectionReason"
+        }
+      ],
+      "retType": {
+        "type": "void",
+        "description": ""
+      }
+    },
+    {
+      "name": "OnClientSessionEndCallback",
+      "funcName": "OnClientSessionEndCallback",
+      "description": "Called when a client connection really ends, for players and bots. Paired with OnClientSessionStart: unlike OnClientDisconnect it does not fire for a player staying through a map change, or when the plugins are unloaded. With extra addons a client really reconnects on a map change, so it fires with the reason NETWORK_DISCONNECT_LOOPDEACTIVATE and a new session starts. The SteamID, language and other client data are still available and are reset once the callbacks return; the controller and pawn are not, the client has already left the map.",
       "paramTypes": [
         {
           "name": "playerSlot",

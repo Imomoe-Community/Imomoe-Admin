@@ -59,24 +59,7 @@ class PackageDependencyTests(unittest.TestCase):
                 json.dumps(self.sdk),
             )
 
-    def test_explicit_0_4_remains_valid_when_default_pin_moves_to_0_5(self):
-        self.write_dependencies("0.4.0")
-        future_root = self.dependencies / "future-admin"
-        for directory in ("runtime", "bindings"):
-            (future_root / directory).mkdir(parents=True)
-        shutil.copy2(ROOT / "imomoe_admin.pplugin", future_root / "imomoe_admin.pplugin")
-        for name in ("imomoe_native_base", "imomoe_native_base_hud", "s2sdk"):
-            shutil.copy2(ROOT / "bindings" / f"{name}.pplugin", future_root / "bindings" / f"{name}.pplugin")
-        shutil.copy2(ROOT / "runtime/s2sdk.json", future_root / "runtime/s2sdk.json")
-        nativebase_default = json.loads((ROOT / "runtime/nativebase.json").read_bytes())
-        nativebase_default["version"] = "0.5.0"
-        (future_root / "runtime/nativebase.json").write_text(json.dumps(nativebase_default))
-        with patch.object(package, "ROOT", future_root):
-            package.verify_dependencies(
-                self.dependencies, "windows-x64", nativebase_package_version="0.4.0"
-            )
-
-    def test_default_selection_keeps_the_reproducible_pin(self):
+    def test_default_selection_uses_the_published_0_4_provider(self):
         self.write_dependencies("0.4.0")
         package.verify_dependencies(self.dependencies, "windows-x64")
 
@@ -87,13 +70,13 @@ class PackageDependencyTests(unittest.TestCase):
         )
 
     def test_hud_abi_is_required_only_in_hud_capable_provider_versions(self):
-        self.write_dependencies("0.5.1")
-        package.verify_dependencies(self.dependencies, "windows-x64", "0.5.1")
         self.write_dependencies("0.6.0")
-        with self.assertRaisesRegex(ValueError, "ABI mismatch: methods RefreshCustomHudMenu"):
-            package.verify_dependencies(self.dependencies, "windows-x64", "0.6.0")
-        self.write_dependencies("0.6.0", hud=True)
         package.verify_dependencies(self.dependencies, "windows-x64", "0.6.0")
+        self.write_dependencies("0.6.1")
+        with self.assertRaisesRegex(ValueError, "ABI mismatch: methods RefreshCustomHudMenu"):
+            package.verify_dependencies(self.dependencies, "windows-x64", "0.6.1")
+        self.write_dependencies("0.6.1", hud=True)
+        package.verify_dependencies(self.dependencies, "windows-x64", "0.6.1")
 
     def test_manifest_version_must_match_the_selected_asset(self):
         self.write_dependencies("0.5.0", provider_version="0.4.0")

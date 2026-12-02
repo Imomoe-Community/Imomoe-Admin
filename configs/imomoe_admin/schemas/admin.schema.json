@@ -62,6 +62,11 @@
             "chat"
           ],
           "type": "string"
+        },
+        "close_on_select": {
+          "default": true,
+          "description": "Close after an action unless the player changes their connection preference.",
+          "type": "boolean"
         }
       },
       "type": "object"
