@@ -12,6 +12,7 @@
   "sent": "消息已发送。",
   "report_cooldown": "请等待举报冷却结束。",
   "player_only": "此命令仅供玩家使用。",
+  "menu_unavailable": "管理菜单不可用：需要 NativeBase 0.7.0 或更高版本的自定义 HUD，并挂载 UI 插件资源。管理指令仍可直接使用。",
   "no_admins": "暂无可显示的在线管理。",
   "hide_on": "已开启匿名执勤。",
   "hide_off": "已关闭匿名执勤。",

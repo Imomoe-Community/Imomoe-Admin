@@ -269,7 +269,7 @@ fn admin_config_rejects_unknown_missing_and_out_of_contract_values() {
         "admin.jsonc",
         "menu",
         &[
-            (Some(json!({"backend": "forced"})), "unknown variant"),
+            (Some(json!({"backend": "auto"})), "unknown field"),
             (Some(json!({"enabled": true})), "unknown field"),
             (
                 Some(json!({"close_on_select": "false"})),
@@ -325,7 +325,7 @@ fn admin_config_rejects_unknown_missing_and_out_of_contract_values() {
 }
 
 #[test]
-fn menu_config_defaults_to_auto_and_close_and_accepts_stay_open() {
+fn menu_config_defaults_to_close_and_accepts_stay_open() {
     let tmp = tempfile::tempdir().unwrap();
     copy_config(tmp.path());
     let path = tmp.path().join("admin.jsonc");
@@ -343,27 +343,24 @@ fn menu_config_defaults_to_auto_and_close_and_accepts_stay_open() {
     assert_eq!(close["default"], true);
 
     source.as_object_mut().unwrap().remove("menu");
-    for (menu, backend, close) in [
-        (None, crate::menu_config::MenuBackend::Auto, true),
-        (
-            Some(serde_json::json!({"backend": "chat"})),
-            crate::menu_config::MenuBackend::Chat,
-            true,
-        ),
-        (
-            Some(serde_json::json!({"close_on_select": false})),
-            crate::menu_config::MenuBackend::Auto,
-            false,
-        ),
-    ] {
-        if let Some(menu) = menu {
-            source["menu"] = menu;
-        }
-        fs::write(&path, source.to_string()).unwrap();
-        let config = crate::config::Config::load(tmp.path()).unwrap();
-        assert_eq!(config.admin.menu.backend, backend);
-        assert_eq!(config.admin.menu.close_on_select, close);
-    }
+    fs::write(&path, source.to_string()).unwrap();
+    assert!(
+        crate::config::Config::load(tmp.path())
+            .unwrap()
+            .admin
+            .menu
+            .close_on_select
+    );
+
+    source["menu"] = serde_json::json!({"close_on_select": false});
+    fs::write(&path, source.to_string()).unwrap();
+    assert!(
+        !crate::config::Config::load(tmp.path())
+            .unwrap()
+            .admin
+            .menu
+            .close_on_select
+    );
 }
 
 #[test]

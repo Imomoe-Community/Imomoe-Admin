@@ -1,9 +1,7 @@
 {
   "$schema": "./schemas/admin.schema.json",
   "storage": { "driver": "sqlite", "path": "data/imomoe_admin.db" },
-  // "auto": digits until you confirm the UI Addon with !admin hud. "chat": always digits.
   "menu": {
-    "backend": "auto",
     // Close after a target or server action. Admins can change this for their connection.
     "close_on_select": true
   },

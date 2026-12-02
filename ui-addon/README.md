@@ -1,6 +1,6 @@
 # Admin mouse-menu addon
 
-The two Panorama resources render the NativeBase `custom_hud` menu for `!admin`. You can restyle them without rebuilding either plugin. Keep the panel IDs, dialog-variable names, and the `hidden`, `disabled`, `selected`, and `spacer` classes: NativeBase uses them to render each page and route clicks.
+The two Panorama resources render the NativeBase `custom_hud` menu for `!admin`. You can restyle them without rebuilding either plugin. Keep the panel IDs, dialog-variable names, and the `hidden`, `disabled`, `selected`, `spacer`, `passive`, and `checked` classes: NativeBase uses them to render each page and route clicks.
 
 ## Build and mount
 
@@ -22,6 +22,6 @@ The two Panorama resources render the NativeBase `custom_hud` menu for `!admin`.
    ```
 
 3. Mount the addon for the server and participating clients. The compiled resources are under `game/csgo_addons/imomoe_ui/panorama/`; keep those relative paths if installing loose files for local tests. The dynamic layout name is `panorama/layout/custom_game/imomoe_ui/menu.vxml_c`.
-4. Keep `menu.backend` set to `"auto"` in `configs/imomoe_admin/admin.jsonc`. Once your client has mounted the addon, enter `!admin hud` to opt in to the mouse menu for the current connection. Enter `!admin chat` to switch back to digits. Clients that have not mounted the addon can use `!admin` as usual.
+4. Install NativeBase 0.7.0 or later on the server and enter `!admin` in game. The footer checkbox uses `FooterToggle` and `FooterToggleText` (`footer_toggle`); the shared passive layout uses `PassiveHint` (`passive_hint`).
 
 For a public Workshop addon, use the CS2 Workshop Tools to package and upload your copy. The plugin package does not include Workshop resources.

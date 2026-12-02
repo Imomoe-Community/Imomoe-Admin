@@ -34,6 +34,13 @@
 					<Label id="ItemText8" class="menu-row-text" hittest="false" text="{s:item_8}" />
 				</Button>
 			</Panel>
+			<Label id="PassiveHint" class="menu-passive-hint hidden" hittest="false" text="{s:passive_hint}" />
+			<Button id="FooterToggle" class="menu-toggle hidden">
+				<Panel class="menu-toggle-box" hittest="false">
+					<Panel class="menu-toggle-check" hittest="false" />
+				</Panel>
+				<Label id="FooterToggleText" class="menu-toggle-text" hittest="false" text="{s:footer_toggle}" />
+			</Button>
 			<Panel class="menu-footer" hittest="false">
 				<Button id="Previous" class="menu-nav hidden">
 					<Label id="PreviousText" hittest="false" text="{s:previous}" />

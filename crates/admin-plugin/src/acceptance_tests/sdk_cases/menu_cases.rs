@@ -6,6 +6,15 @@ const TIMEOUT: i32 = 1;
 const INTERRUPTED: i32 = 3;
 const DESTROYED: i32 = 4;
 const BACK: i32 = 5;
+const MENU_UNAVAILABLE: &str = "Admin menu unavailable: install NativeBase 0.7.0 or later and mount the custom HUD UI addon. Direct admin commands still work.";
+
+type ToggleCallback = unsafe extern "C" fn(i32, MenuId);
+
+struct Footer {
+    label: String,
+    checked: bool,
+    callback: ToggleCallback,
+}
 
 struct Menu {
     title: String,
@@ -14,15 +23,15 @@ struct Menu {
     page_size: i32,
     back: bool,
     close: bool,
+    footer: Option<Footer>,
 }
 
 #[derive(Default)]
 struct SdkMenus {
     available: bool,
-    menu_enabled: bool,
-    panels: [String; CLIENTS as usize],
     provider_loaded: bool,
     fail_hud: bool,
+    reject_display: bool,
     next_id: MenuId,
     menus: HashMap<MenuId, Menu>,
     active: [MenuId; CLIENTS as usize],
@@ -37,15 +46,12 @@ thread_local! {
 }
 
 unsafe extern "C" fn available(name: &Str) -> bool {
-    name.as_str() == "custom_hud" && MENUS.with_borrow(|m| m.menu_enabled && m.available)
+    name.as_str() == "custom_hud" && MENUS.with_borrow(|m| m.available)
 }
 
 unsafe extern "C" fn create(title: &Str, handler: MenuHandlerCallback, kind: &Str) -> MenuId {
     assert_eq!(kind.as_str(), "custom_hud");
     MENUS.with_borrow_mut(|m| {
-        if !m.menu_enabled {
-            return 0;
-        }
         m.next_id += 1;
         m.menus.insert(
             m.next_id,
@@ -56,6 +62,7 @@ unsafe extern "C" fn create(title: &Str, handler: MenuHandlerCallback, kind: &St
                 page_size: 0,
                 back: false,
                 close: true,
+                footer: None,
             },
         );
         m.next_id
@@ -101,7 +108,7 @@ unsafe extern "C" fn provider_loaded(name: plugify::StrView, constraint: plugify
     let name = unsafe { std::slice::from_raw_parts(name.data, name.size) };
     let constraint = unsafe { std::slice::from_raw_parts(constraint.data, constraint.size) };
     name == b"imomoe_native_base"
-        && constraint == b">=0.6.1"
+        && constraint == b">=0.7.0"
         && MENUS.with_borrow(|m| m.provider_loaded)
 }
 
@@ -113,12 +120,30 @@ unsafe extern "C" fn refresh(slot: i32, id: MenuId) -> bool {
     true
 }
 
-unsafe extern "C" fn center(slot: i32, html: &Str, _: i32) {
-    MENUS.with_borrow_mut(|m| m.panels[slot as usize] = html.as_str().to_owned());
+unsafe extern "C" fn set_toggle(
+    id: MenuId,
+    label: &Str,
+    checked: bool,
+    callback: Option<ToggleCallback>,
+) -> bool {
+    MENUS.with_borrow_mut(|m| {
+        let menu = m.menus.get_mut(&id).unwrap();
+        menu.footer = callback.map(|callback| Footer {
+            label: label.as_str().to_owned(),
+            checked,
+            callback,
+        });
+    });
+    true
 }
 
-fn panel(slot: i32) -> String {
-    MENUS.with_borrow(|m| m.panels[slot as usize].clone())
+fn toggle(slot: i32) {
+    let callback = inspect(slot, |m| m.footer.as_ref().unwrap().callback);
+    unsafe { callback(slot, id(slot)) };
+}
+
+fn checked(slot: i32) -> bool {
+    inspect(slot, |m| m.footer.as_ref().unwrap().checked)
 }
 
 fn cancel(slot: i32, reason: i32) {
@@ -164,6 +189,9 @@ fn select_row(slot: i32, row: usize) -> bool {
 }
 
 unsafe extern "C" fn display(id_: MenuId, slot: i32, _: i32) -> bool {
+    if MENUS.with_borrow_mut(|m| std::mem::take(&mut m.reject_display)) {
+        return false;
+    }
     if id(slot) != 0 {
         cancel(slot, INTERRUPTED);
     }
@@ -171,6 +199,7 @@ unsafe extern "C" fn display(id_: MenuId, slot: i32, _: i32) -> bool {
         m.active[slot as usize] = id_;
         m.offsets[slot as usize] = 0;
         m.prev_offsets[slot as usize].clear();
+        assert!(m.menus[&id_].footer.is_some(), "set footer before display");
         m.displays.push((id_, slot, 0));
         (m.menus[&id_].handler, std::mem::take(&mut m.fail_hud))
     });
@@ -183,18 +212,24 @@ unsafe extern "C" fn display(id_: MenuId, slot: i32, _: i32) -> bool {
 }
 
 unsafe extern "C" fn next_page(slot: i32) -> bool {
-    MENUS.with_borrow_mut(|m| {
+    let Some(fail) = MENUS.with_borrow_mut(|m| {
         let slot = slot as usize;
         let menu = &m.menus[&m.active[slot]];
         let offset = m.offsets[slot];
         let next = offset + menu.page_size;
         if next >= menu.items.len() as i32 {
-            return false;
+            return None;
         }
         m.prev_offsets[slot].push(offset);
         m.offsets[slot] = next;
-        true
-    })
+        Some(std::mem::take(&mut m.fail_hud))
+    }) else {
+        return false;
+    };
+    if fail {
+        cancel(slot, INTERRUPTED);
+    }
+    true
 }
 
 fn prev_page(slot: i32) -> bool {
@@ -225,20 +260,26 @@ unsafe extern "C" fn destroy(id: MenuId) -> bool {
     if let Some(slot) = slot {
         cancel(slot as i32, DESTROYED);
     }
-    MENUS.with_borrow_mut(|m| m.menus.remove(&id).is_some())
+    MENUS.with_borrow_mut(|m| {
+        assert!(
+            m.menus[&id].footer.is_none(),
+            "clear callback before destroying"
+        );
+        m.menus.remove(&id).is_some()
+    })
 }
 
 fn install() -> Session {
     let session = Session::start();
     MENUS.set(SdkMenus {
         available: true,
-        menu_enabled: true,
         provider_loaded: true,
         ..SdkMenus::default()
     });
     plugify::init_is_loaded(provider_loaded as *const () as usize);
     unsafe {
         engine::__imomoe_native_base_RefreshCustomHudMenu = Some(refresh);
+        engine::__imomoe_native_base_SetCustomHudMenuToggle = Some(set_toggle);
         sdk::__s2sdk_IsMenuTypeRegistered = Some(available);
         sdk::__s2sdk_CreateMenu = Some(create);
         sdk::__s2sdk_DestroyMenu = Some(destroy);
@@ -250,7 +291,6 @@ fn install() -> Session {
         sdk::__s2sdk_SetMenuItemStyle = Some(set_style);
         sdk::__s2sdk_DisplayMenu = Some(display);
         sdk::__s2sdk_MenuNextPage = Some(next_page);
-        sdk::__s2sdk_PrintCentreHtml = Some(center);
         sdk::__s2sdk_GetClientMenu = Some(active);
         sdk::__s2sdk_GetClientMenuOffset = Some(offset);
     }
@@ -290,85 +330,57 @@ fn back(slot: i32) {
 }
 
 fn open_hud() {
-    say(0, "!admin hud");
+    say(0, "!admin");
     assert_ne!(id(0), 0);
 }
 
 #[test]
-fn hud_requires_confirmed_assets_and_the_in_place_provider_with_chat_fallback() {
-    let session = install();
-    say(0, "!admin");
-    assert_eq!(id(0), 0);
-    assert!(panel(0).contains("Type a number in chat"));
+fn unavailable_hud_reports_the_requirement_without_disabling_direct_commands() {
+    let _session = install();
+    let assert_unavailable = || {
+        say(0, "!admin");
+        frame();
+        assert_eq!(id(0), 0);
+        assert_eq!(messages(), [(0, MENU_UNAVAILABLE.into())]);
+        MENUS.with_borrow(|m| assert!(m.menus.is_empty()));
+    };
 
     MENUS.with_borrow_mut(|m| m.available = false);
-    say(0, "!admin hud");
-    assert_eq!(id(0), 0);
-    assert!(panel(0).contains("Type a number in chat"));
+    assert_unavailable();
+    MENUS.with_borrow_mut(|m| m.available = true);
+    unsafe { engine::__imomoe_native_base_SetCustomHudMenuToggle = None };
+    assert_unavailable();
+    unsafe { engine::__imomoe_native_base_SetCustomHudMenuToggle = Some(set_toggle) };
 
-    MENUS.with_borrow_mut(|m| {
-        m.available = true;
-        m.provider_loaded = false;
-    });
-    say(0, "!admin");
-    assert_eq!(id(0), 0);
-    assert!(panel(0).contains("Type a number in chat"));
-
-    MENUS.with_borrow_mut(|m| {
-        m.provider_loaded = true;
-        m.fail_hud = true;
-    });
-    say(0, "!admin");
-    frame();
-    assert_eq!(id(0), 0);
-    assert!(panel(0).contains("Type a number in chat"));
-
-    open_hud();
-    click(0, "Player Commands");
-    assert!(unsafe { next_page(0) });
-    frame();
-    cancel(0, INTERRUPTED);
-    frame();
-    assert_eq!(id(0), 0);
-    assert!(panel(0).contains("Type a number in chat"));
-    assert!(panel(0).contains("1. Swap team") && panel(0).contains("8. Previous"));
-    assert_eq!(say(0, "8"), sdk::ResultType::Stop);
-    assert!(panel(0).contains("1. Slap (no damage)"));
-
-    open_hud();
-    click(0, "Player Commands");
+    MENUS.with_borrow_mut(|m| m.reject_display = true);
+    assert_unavailable();
     MENUS.with_borrow_mut(|m| m.fail_hud = true);
-    click(0, "Slap (no damage)");
-    assert_eq!(id(0), 0);
-    assert!(panel(0).contains("Choose player: Slap (no damage)"));
+    assert_unavailable(); // DisplayMenu returns true after synchronous backend cancellation.
 
-    open_hud();
-    let path = session.dir.path().join("config/admin.jsonc");
-    let config = fs::read_to_string(&path)
-        .unwrap()
-        .replace("\"auto\"", "\"chat\"");
-    fs::write(&path, config).unwrap();
-    admin::with_state(|state| state.reload().unwrap()).unwrap();
-    assert_eq!(id(0), 0);
-    assert!(panel(0).contains("Type a number in chat"));
-    say(0, "!admin hud");
-    assert_eq!(id(0), 0);
-    assert!(panel(0).contains("Type a number in chat"));
+    MENUS.with_borrow_mut(|m| m.provider_loaded = false);
+    world(|w| w.zh_slot = Some(0));
+    say(0, "!admin");
+    assert_eq!(messages(), [(0, "管理菜单不可用：需要 NativeBase 0.7.0 或更高版本的自定义 HUD，并挂载 UI 插件资源。管理指令仍可直接使用。".into())]);
+    assert_eq!(say(0, "!slap #slot:2"), sdk::ResultType::Stop);
+    run(Actor::Player(0), "imomoe_pause");
+    assert_eq!(world(|w| w.slapped.clone()), [2]);
+    assert_eq!(world(|w| w.commands.clone()), ["mp_pause_match"]);
+    assert_eq!(say(0, "1"), sdk::ResultType::Continue);
 }
 
 #[test]
 fn hud_navigates_three_levels_back_one_step_and_runs_server_actions_directly() {
     let _session = install();
+    for command in ["!admin hud", "!admin chat"] {
+        assert_eq!(say(0, command), sdk::ResultType::Stop);
+        assert_eq!(id(0), 0);
+        assert_eq!(messages(), [(0, "Usage: !admin".into())]);
+    }
     open_hud();
     assert!(!inspect(0, |m| m.back || m.close));
     assert_eq!(
         labels(0),
-        [
-            "Player Commands",
-            "Comms Commands",
-            "Server & Match",
-            "Close after action: ON"
-        ]
+        ["Player Commands", "Comms Commands", "Server & Match"]
     );
 
     click(0, "Player Commands");
@@ -441,19 +453,16 @@ fn categories_items_and_targets_obey_permission_immunity_and_self_policy() {
     assert_eq!(reads.len(), reads.iter().collect::<HashSet<_>>().len());
 
     run(Actor::Player(1), "IMOMOE_ADMIN");
-    assert!(panel(1).contains("1. Comms Commands<br>2. Close after action: ON"));
-    assert!(!panel(1).contains("Player Commands"));
-    assert_eq!(say(1, "1"), Stop);
-    assert!(panel(1).contains("1. Mute / Unmute<br>0. Back"));
-    assert_eq!(say(1, "10"), Continue);
-    assert_eq!(say(1, "1 extra"), Continue);
-    assert_eq!(say(1, "1"), Stop);
-    assert!(panel(1).contains(&format!("1. {PLAYER}<br>0. Back"))); // no protected, self or bots
-    assert_eq!(say(1, "0"), Stop);
-    assert!(panel(1).contains("1. Mute / Unmute<br>0. Back"));
-    assert_eq!(say(1, "1"), Stop);
-    assert_eq!(say(1, "1"), Stop);
-    assert_eq!(panel(1), " ");
+    assert_eq!(labels(1), ["Comms Commands"]);
+    assert_eq!(say(1, "1"), Continue);
+    click(1, "Comms Commands");
+    assert_eq!(labels(1), ["Mute / Unmute"]);
+    click(1, "Mute / Unmute");
+    assert_eq!(labels(1), [PLAYER]); // no protected, self or bots
+    back(1);
+    click(1, "Mute / Unmute");
+    click(1, PLAYER);
+    assert_eq!(id(1), 0);
     assert!(messages().contains(&(1, format!("Applied: mute · {PLAYER}"))));
     admin::with_state(|state| {
         let rows = state
@@ -490,7 +499,7 @@ fn queued_or_stale_menu_choices_never_retarget_and_recheck_live_access() {
     assert!(!admin::IsClientGagged(2));
 
     let open_mute = || {
-        say(1, "!admin hud");
+        say(1, "!admin");
         click(1, "Comms Commands");
         click(1, "Mute / Unmute");
     };
@@ -512,10 +521,6 @@ fn queued_or_stale_menu_choices_never_retarget_and_recheck_live_access() {
     assert!(!admin::IsClientMuted(2));
 
     open_hud();
-    admin::lifecycle(admin::Lifecycle::Death(0));
-    frame();
-    assert_eq!(id(0), 0);
-    open_hud();
     cancel(0, TIMEOUT);
     frame();
     assert_eq!(id(0), 0);
@@ -523,48 +528,87 @@ fn queued_or_stale_menu_choices_never_retarget_and_recheck_live_access() {
 }
 
 #[test]
-fn chat_preserves_plain_digits_and_safe_player_selection() {
+fn dead_admins_keep_and_can_reopen_the_hud() {
     let _session = install();
-    unsafe extern "C" fn unavailable_userid(_: i32) -> i32 {
-        -1
-    }
-    unsafe {
-        admin::imomoe_native_base::__imomoe_native_base_GetClientUserID = Some(unavailable_userid)
-    };
+    open_hud();
+    let handle = id(0);
+    world(|w| w.alive[0] = false);
+    admin::lifecycle(admin::Lifecycle::Death(0));
+    frame();
+    assert_eq!(id(0), handle);
+    open_hud();
+    click(0, "Server & Match");
+    click(0, "Pause match");
+    assert_eq!(world(|w| w.commands.clone()), ["mp_pause_match"]);
+}
+
+#[test]
+fn footer_refreshes_in_place_on_every_view_and_preserves_page_history() {
+    let _session = install();
+    install_roster();
     world(|w| w.zh_slot = Some(0));
-    say(0, "!admin");
-    assert!(
-        panel(0).contains("1. 玩家管理<br>2. 通信管理<br>3. 服务器与对局<br>4. 选择后关闭：开")
+    open_hud();
+    assert_eq!(
+        inspect(0, |m| m.footer.as_ref().unwrap().label.clone()),
+        "选择后关闭"
     );
-    say(0, "1");
-    say(0, "1");
-    assert!(panel(0).contains(&format!("1. {OP}<br>2. {DEPUTY}<br>3. {PLAYER}<br>0.")));
-    world(|w| {
-        w.names[2] = "Back in play".into();
-        w.name_reads.clear();
-    });
-    say(0, "3");
-    assert_eq!(world(|w| w.slapped.clone()), [2]);
-    assert!(
-        messages()
-            .iter()
-            .any(|(_, line)| line.contains("Back in play"))
-    );
-    assert_eq!(world(|w| w.name_reads.clone()), [2]);
+    assert_eq!(labels(0), ["玩家管理", "通信管理", "服务器与对局"]);
+
+    let flip = |page_offset, auto_closes| {
+        let handle = id(0);
+        let before = checked(0);
+        let rows = labels(0);
+        MENUS.with_borrow_mut(|m| m.refreshes.clear());
+        toggle(0);
+        assert_eq!(id(0), handle);
+        assert_eq!(checked(0), !before);
+        assert_eq!(inspect(0, |m| m.close), auto_closes);
+        assert_eq!(unsafe { offset(0) }, page_offset);
+        assert_eq!(labels(0), rows);
+        MENUS.with_borrow(|m| {
+            assert_eq!(m.refreshes, [(handle, 0, page_offset)]);
+            assert_eq!(
+                m.displays.iter().filter(|(id, _, _)| *id == handle).count(),
+                1
+            );
+        });
+    };
+
+    flip(0, false); // root: checked -> unchecked, navigation stays open
+    click(0, "玩家管理");
+    assert!(!checked(0));
+    assert!(unsafe { next_page(0) });
+    flip(7, false); // category: unchecked -> checked; still navigation
+    click(0, "踢出玩家");
+    assert!(checked(0));
+    assert!(inspect(0, |m| m.close));
+    assert!(unsafe { next_page(0) });
+    flip(7, false); // target page: checked -> unchecked, so Kick now stays open
+    assert!(prev_page(0));
+    assert!(unsafe { next_page(0) });
+    back(0);
+    back(0);
+    click(0, "服务器与对局");
+    assert!(!checked(0));
+    flip(0, true); // server actions: unchecked -> checked
+    click(0, "暂停对局");
+    assert_eq!(id(0), 0);
+    assert_eq!(world(|w| w.commands.clone()), ["mp_pause_match"]);
+
+    open_hud();
+    admin::end().unwrap();
+    MENUS.with_borrow(|m| assert!(m.menus.is_empty()));
 }
 
 #[test]
 fn hud_toggles_patch_the_same_row_on_the_same_handle() {
     let _session = install();
     open_hud();
-    let root = id(0);
-    click(0, "Close after action: ON");
-    assert_eq!(id(0), root);
-    assert_eq!(labels(0)[3], "Close after action: OFF (stay open)");
-    MENUS.with_borrow(|m| {
-        assert_eq!(m.refreshes, [(root, 0, 0)]);
-        assert_eq!(m.displays, [(root, 0, 0)]);
-    });
+    toggle(0);
+    assert_eq!(
+        inspect(0, |m| m.footer.as_ref().unwrap().label.clone()),
+        "Close after action"
+    );
     click(0, "Comms Commands");
     for (action, status, kinds) in [
         ("Mute / Unmute", "Muted", &[Kind::Mute][..]),
@@ -623,13 +667,92 @@ fn hud_toggles_patch_the_same_row_on_the_same_handle() {
 }
 
 #[test]
+fn deferred_selection_uses_the_footer_preference_at_click_time() {
+    let _session = install();
+    open_hud();
+    click(0, "Server & Match");
+    toggle(0);
+    let handle = id(0);
+
+    assert!(select_row(0, row(0, "Pause match")));
+    toggle(0);
+    assert!(checked(0));
+    frame();
+
+    assert_eq!(world(|w| w.commands.clone()), ["mp_pause_match"]);
+    assert_eq!(id(0), handle);
+    click(0, "Unpause match");
+    assert_eq!(
+        world(|w| w.commands.clone()),
+        ["mp_pause_match", "mp_unpause_match"]
+    );
+    assert_eq!(id(0), 0);
+}
+
+#[test]
+fn deferred_selections_drain_in_order_when_the_last_click_auto_closes() {
+    let _session = install();
+    open_hud();
+    click(0, "Server & Match");
+    toggle(0);
+
+    assert!(select_row(0, row(0, "Pause match")));
+    toggle(0);
+    assert!(select_row(0, row(0, "Unpause match")));
+    assert_eq!(id(0), 0);
+    frame();
+
+    assert_eq!(
+        world(|w| w.commands.clone()),
+        ["mp_pause_match", "mp_unpause_match"]
+    );
+    assert_eq!(id(0), 0);
+    assert_eq!(messages(), vec![(0, "Match command queued.".into()); 2]);
+    MENUS.with_borrow(|m| assert!(m.menus.is_empty()));
+
+    open_hud();
+    click(0, "Server & Match");
+    toggle(0);
+    assert!(select_row(0, row(0, "Pause match")));
+    cancel(0, TIMEOUT);
+    frame();
+    assert_eq!(
+        world(|w| w.commands.clone()),
+        ["mp_pause_match", "mp_unpause_match"]
+    );
+    assert!(messages().is_empty());
+}
+
+#[test]
+fn deferred_interruption_reports_failed_page_turn_but_not_replacement() {
+    let _session = install();
+    open_hud();
+    click(0, "Player Commands");
+    MENUS.with_borrow_mut(|m| m.fail_hud = true);
+    // The SDK accepts navigation even if the HUD backend cancels the redraw.
+    assert!(unsafe { next_page(0) });
+    frame();
+    assert_eq!(id(0), 0);
+    assert_eq!(messages(), [(0, MENU_UNAVAILABLE.into())]);
+    MENUS.with_borrow(|m| assert!(m.menus.is_empty()));
+
+    open_hud();
+    say(1, "!admin");
+    let replacement = id(1);
+    assert!(unsafe { display(replacement, 0, 20) });
+    frame();
+    assert_eq!(id(0), replacement);
+    assert!(messages().is_empty());
+}
+
+#[test]
 fn close_preference_follows_the_connection_through_a_slot_swap_and_resets_on_end() {
     let _session = install();
     say(0, "!admin");
-    assert_eq!(say(0, "4"), sdk::ResultType::Stop);
-    assert!(panel(0).contains("4. Close after action: OFF"));
+    toggle(0);
+    assert!(!checked(0));
     say(1, "!admin");
-    assert!(panel(1).contains("2. Close after action: ON"));
+    assert!(checked(1));
 
     admin::lifecycle(admin::Lifecycle::Disconnect(0));
     admin::lifecycle(admin::Lifecycle::Disconnect(1));
@@ -637,10 +760,10 @@ fn close_preference_follows_the_connection_through_a_slot_swap_and_resets_on_end
     world(|w| w.accounts.swap(0, 1));
 
     say(1, "!admin");
-    assert!(panel(1).contains("4. Close after action: OFF"));
+    assert!(!checked(1));
     say(0, "!admin");
-    assert!(panel(0).contains("2. Close after action: ON"));
-    say(0, "2");
+    assert!(checked(0));
+    toggle(0);
 
     admin::with_state(|_| {
         unsafe { admin::on_session_end(1, Reason::Kicked) };
@@ -650,9 +773,9 @@ fn close_preference_follows_the_connection_through_a_slot_swap_and_resets_on_end
     })
     .unwrap();
     say(0, "!admin");
-    assert!(panel(0).contains("4. Close after action: ON"));
+    assert!(checked(0));
     say(1, "!admin");
-    assert!(panel(1).contains("2. Close after action: OFF"));
+    assert!(!checked(1));
 }
 
 #[test]
@@ -664,8 +787,8 @@ fn session_end_clears_account_preference_after_steam_authorization_is_lost() {
             admin::on_authenticated(slot, account(slot));
         }
         say(slot, "!admin");
-        say(slot, if slot == 0 { "4" } else { "2" });
-        assert!(panel(slot).contains("Close after action: OFF"));
+        toggle(slot);
+        assert!(!checked(slot));
         admin::lifecycle(admin::Lifecycle::Disconnect(slot));
     }
 
@@ -686,9 +809,9 @@ fn session_end_clears_account_preference_after_steam_authorization_is_lost() {
         admin::on_authenticated(1, ACCOUNT);
     }
     say(1, "!admin");
-    assert!(panel(1).contains("4. Close after action: ON"));
+    assert!(checked(1));
     say(0, "!admin");
-    assert!(panel(0).contains("2. Close after action: OFF"));
+    assert!(!checked(0));
 }
 
 #[test]
@@ -698,7 +821,7 @@ fn stale_hud_mute_rejects_a_delayed_click_on_the_old_handle() {
     let player = "Bench 10";
     let target_slot = 10;
     for slot in [0, 1] {
-        say(slot, "!admin hud");
+        say(slot, "!admin");
         click(slot, "Comms Commands");
         click(slot, "Mute / Unmute");
         assert!(unsafe { next_page(slot) });
@@ -743,7 +866,7 @@ fn stale_hud_mute_rejects_a_delayed_click_on_the_old_handle() {
 #[test]
 fn back_skips_empty_categories_and_denies_after_the_last_grant_expires() {
     let _session = install();
-    say(1, "!admin hud");
+    say(1, "!admin");
     click(1, "Comms Commands");
     click(1, "Mute / Unmute");
     world(|w| {
@@ -751,7 +874,7 @@ fn back_skips_empty_categories_and_denies_after_the_last_grant_expires() {
         w.deputy_slap = true;
     });
     back(1);
-    assert_eq!(labels(1), ["Player Commands", "Close after action: ON"]);
+    assert_eq!(labels(1), ["Player Commands"]);
 
     click(1, "Player Commands");
     click(1, "Slap (no damage)");
@@ -762,35 +885,27 @@ fn back_skips_empty_categories_and_denies_after_the_last_grant_expires() {
 }
 
 #[test]
-fn server_reload_keeps_the_current_view_when_switching_to_chat() {
+fn reload_changes_the_default_without_replacing_an_open_menu() {
     let session = install();
     open_hud();
-    click(0, "Close after action: ON");
+    toggle(0);
     click(0, "Server & Match");
+    let handle = id(0);
     let path = session.dir.path().join("config/admin.jsonc");
     let config = fs::read_to_string(&path)
         .unwrap()
-        .replace("\"auto\"", "\"chat\"")
         .replace("\"close_on_select\": true", "\"close_on_select\": false");
     fs::write(path, config).unwrap();
 
     click(0, "Reload config");
-    assert_eq!(id(0), 0);
-    assert!(panel(0).contains("<b>Server &amp; Match</b>"));
-    assert_eq!(say(0, "1"), sdk::ResultType::Stop);
-    assert!(panel(0).contains("1. Pause match"));
+    assert_eq!(id(0), handle);
+    assert!(!checked(0));
     say(1, "!admin");
-    assert!(panel(1).contains("2. Close after action: OFF"));
-    say(0, "0");
-    say(0, "4");
-    assert!(panel(0).contains("4. Close after action: ON"));
-    say(0, "3");
-    say(0, "2");
-    assert_eq!(panel(0), " ");
-    assert_eq!(
-        world(|w| w.commands.clone()),
-        ["mp_pause_match", "mp_unpause_match"]
-    );
+    assert!(!checked(1));
+    toggle(0);
+    click(0, "Unpause match");
+    assert_eq!(id(0), 0);
+    assert_eq!(world(|w| w.commands.clone()), ["mp_unpause_match"]);
 }
 
 fn install_roster() {
@@ -835,43 +950,11 @@ fn install_roster() {
 }
 
 #[test]
-fn digit_menu_works_with_sdk_menus_disabled_and_keeps_both_page_histories() {
-    let _session = install();
-    install_roster();
-    MENUS.with_borrow_mut(|m| m.menu_enabled = false);
-
-    say(0, "!admin hud");
-    assert!(panel(0).contains("Type a number in chat"));
-    say(0, "4");
-    say(0, "1");
-    say(0, "9");
-    assert!(panel(0).contains("2. Kick<br>8. Previous"));
-    say(0, "2");
-    say(0, "9");
-    assert!(panel(0).contains("2. Bench 9"));
-    say(0, "2");
-    let refreshed = panel(0);
-    assert!(refreshed.contains("2. Player left (disabled)"));
-    assert!(refreshed.contains("3. Bench 10<br>8. Previous"));
-    assert_eq!(
-        world(|w| w.kicks.iter().map(|k| k.0).collect::<Vec<_>>()),
-        [9]
-    );
-    assert_eq!(say(0, "8"), sdk::ResultType::Stop);
-    assert!(panel(0).contains("9. Next"));
-    say(0, "0");
-    assert!(panel(0).contains("2. Kick<br>8. Previous"));
-    say(0, "8");
-    assert!(panel(0).contains("1. Slap (no damage)"));
-    MENUS.with_borrow(|m| assert!(m.displays.is_empty()));
-}
-
-#[test]
 fn disconnect_and_kick_disable_original_absolute_rows_on_page_two() {
     let _session = install();
     install_roster();
     open_hud();
-    click(0, "Close after action: ON");
+    toggle(0);
     click(0, "Player Commands");
     assert!(unsafe { next_page(0) });
     click(0, "Kick");

@@ -1,8 +1,6 @@
 use crate::{
     config::is_chinese,
-    dispatch, engine, imomoe_native_base as native,
-    menu_config::MenuBackend,
-    s2sdk as sdk,
+    dispatch, engine, imomoe_native_base as native, s2sdk as sdk,
     state::{self, Result, State},
 };
 use imomoe_admin_core::{
@@ -14,14 +12,11 @@ use std::{
     borrow::Cow,
     cell::RefCell,
     collections::{HashMap, HashSet},
-    fmt::Write as _,
-    time::{Duration, Instant},
 };
 
 const HUD: &str = "custom_hud";
 const PAGE_SIZE: i32 = 7;
 const SECONDS: i32 = 20;
-const CHAT_TIMEOUT: Duration = Duration::from_secs(SECONDS as u64);
 // MenuHandlerCallback carries cancel reasons in an untyped int32 parameter.
 const INTERRUPTED: i32 = 3;
 const EXIT_BACK: i32 = 5;
@@ -187,7 +182,7 @@ enum View {
 impl View {
     fn len(&self) -> usize {
         match self {
-            Self::Categories(categories) => categories.len() + 1,
+            Self::Categories(categories) => categories.len(),
             Self::Actions(_, actions) => actions.len(),
             Self::Targets(_, _, rows) => rows.len(),
         }
@@ -217,22 +212,10 @@ impl View {
         }
     }
 
-    fn item(&self, row: usize, zh: bool, close: bool) -> (Cow<'_, str>, sdk::MenuItemStyle) {
+    fn item(&self, row: usize, zh: bool) -> (Cow<'_, str>, sdk::MenuItemStyle) {
         use sdk::MenuItemStyle::{Default, Disabled};
         let label = match self {
-            Self::Categories(categories) => categories.get(row).map_or_else(
-                || {
-                    if close {
-                        ("选择后关闭：开", "Close after action: ON")
-                    } else {
-                        (
-                            "选择后关闭：关（连续操作）",
-                            "Close after action: OFF (stay open)",
-                        )
-                    }
-                },
-                |category| category.label(),
-            ),
+            Self::Categories(categories) => categories[row].label(),
             Self::Actions(_, actions) => actions[row].label,
             Self::Targets(_, action, rows) => {
                 let Some(target) = &rows[row] else {
@@ -250,12 +233,6 @@ impl View {
         };
         (text(zh, label).into(), Default)
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Connection {
-    Account(u64),
-    UserId(i32),
 }
 
 #[derive(Clone, Copy)]
@@ -277,12 +254,6 @@ impl ConnectionSnapshot {
             userid: (userid >= 0).then_some(userid),
         }
     }
-
-    fn key(self) -> Option<Connection> {
-        self.account
-            .map(Connection::Account)
-            .or_else(|| self.userid.map(Connection::UserId))
-    }
 }
 
 struct AccountLocation {
@@ -295,39 +266,41 @@ struct Session {
     offset: i32,
     parent_action_offset: i32,
     close: bool,
-    connection: Option<Connection>,
-    chat_shown: Option<Instant>,
+    account: u64,
     id: sdk::MenuId,
-    hud: bool,
     zh: bool,
 }
 
 impl Session {
-    fn new(view: View, close: bool, hud: bool, zh: bool, connection: Option<Connection>) -> Self {
+    fn new(view: View, close: bool, zh: bool, account: u64) -> Self {
         Self {
             view,
             offset: 0,
             parent_action_offset: 0,
             close,
-            connection,
-            chat_shown: None,
+            account,
             id: 0,
-            hud,
             zh,
         }
     }
 
-    fn closes_after_action(&self) -> bool {
-        self.close && self.view.executes_action()
+    fn closes_after_action(&self, prefer_close: bool) -> bool {
+        prefer_close && self.view.executes_action()
     }
 
-    fn sdk_auto_closes(&self) -> bool {
+    fn sdk_auto_closes(&self, prefer_close: bool) -> bool {
         // The SDK closes before Select. A toggle needs to validate its label
         // first so a stale click can redraw even in single-shot mode.
-        self.closes_after_action() && !self.view.is_toggle()
+        self.closes_after_action(prefer_close) && !self.view.is_toggle()
     }
 
-    fn display_hud(&mut self, slot: i32) -> bool {
+    fn display(&mut self, slot: i32) -> bool {
+        let Some(hud) = engine::custom_hud_menu() else {
+            return false;
+        };
+        if !sdk::IsMenuTypeRegistered(&Str::from_str(HUD)) {
+            return false;
+        }
         let id = sdk::CreateMenu(
             &Str::from_str(&self.view.title(self.zh)),
             on_menu,
@@ -340,13 +313,14 @@ impl Session {
         let info = Str::new();
         let built = sdk::SetMenuPagination(id, PAGE_SIZE)
             && sdk::SetMenuExitBackButton(id, self.view.is_back())
-            && sdk::SetMenuCloseOnSelect(id, self.sdk_auto_closes())
+            && sdk::SetMenuCloseOnSelect(id, self.sdk_auto_closes(self.close))
             && (0..self.view.len()).all(|row| {
-                let (label, style) = self.view.item(row, self.zh, self.close);
+                let (label, style) = self.view.item(row, self.zh);
                 sdk::AddMenuItem(id, &info, &Str::from_str(&label), style) == row as i32
             });
         // DisplayMenuAtItem would start with an empty prevOffsets stack.
         if built
+            && self.set_footer(hud)
             && sdk::DisplayMenu(id, slot, SECONDS)
             && sdk::GetClientMenu(slot) == id
             && (0..self.offset / PAGE_SIZE)
@@ -354,122 +328,47 @@ impl Session {
         {
             return true;
         }
-        self.destroy_hud();
+        self.destroy();
         false
     }
 
-    fn display_chat(&mut self, slot: i32) -> bool {
-        if !engine::online(slot) {
-            plugify::error!(
-                "imomoe_admin: cannot display digit menu for unavailable slot {}",
-                slot
-            );
-            return false;
-        }
-        let zh = self.zh;
-        let mut panel = format!(
-            "<b>{}</b><br>{}<br>",
-            escape(&self.view.title(zh)),
-            text(zh, ("在聊天中输入数字", "Type a number in chat")),
-        );
-        let start = self.offset as usize;
-        let end = (start + PAGE_SIZE as usize).min(self.view.len());
-        for row in start..end {
-            let (label, style) = self.view.item(row, zh, self.close);
-            let suffix = if style == sdk::MenuItemStyle::Disabled {
-                text(zh, ("（不可选）", " (disabled)"))
-            } else {
-                ""
-            };
-            write!(panel, "{}. {}{suffix}<br>", row - start + 1, escape(&label)).unwrap();
-        }
-        if start > 0 {
-            write!(panel, "8. {}<br>", text(zh, ("上一页", "Previous"))).unwrap();
-        }
-        if end < self.view.len() {
-            write!(panel, "9. {}<br>", text(zh, ("下一页", "Next"))).unwrap();
-        }
-        let exit = if self.view.is_back() {
-            ("返回", "Back")
-        } else {
-            ("退出", "Exit")
-        };
-        write!(panel, "0. {}", text(zh, exit)).unwrap();
-        sdk::PrintCentreHtml(slot, &Str::from_str(&panel), SECONDS);
-        self.chat_shown = Some(Instant::now());
-        true
+    fn set_footer(&self, hud: engine::CustomHudMenu) -> bool {
+        let label = text(self.zh, ("选择后关闭", "Close after action"));
+        unsafe { (hud.set_toggle)(self.id, &Str::from_str(label), self.close, Some(on_toggle)) }
     }
 
-    fn destroy_hud(&mut self) {
+    fn destroy(&mut self) {
         if self.id != 0 {
+            if let Some(hud) = engine::custom_hud_menu() {
+                // Also clear a configured toggle when display failed before NativeBase opened a HUD.
+                unsafe { (hud.set_toggle)(self.id, &Str::new(), false, None) };
+            }
             sdk::DestroyMenu(std::mem::take(&mut self.id));
         }
     }
 
-    fn close(&mut self, slot: i32, hide_chat: bool) {
-        self.destroy_hud();
-        if hide_chat && self.chat_visible() && engine::online(slot) {
-            sdk::PrintCentreHtml(slot, &Str::from_str(" "), 1);
-        }
-    }
-
-    fn chat_visible(&self) -> bool {
-        self.chat_shown
-            .is_some_and(|shown| shown.elapsed() < CHAT_TIMEOUT)
-    }
-
-    fn use_chat(&mut self, slot: i32) -> bool {
-        self.destroy_hud();
-        self.hud = false;
-        self.display_chat(slot)
-    }
-
     fn write_row(&self, row: usize) -> bool {
-        let (label, style) = self.view.item(row, self.zh, self.close);
+        let (label, style) = self.view.item(row, self.zh);
         sdk::SetMenuItemStyle(self.id, row as i32, style)
             && sdk::SetMenuItemDisplay(self.id, row as i32, &Str::from_str(&label))
     }
 
-    fn refresh(&mut self, slot: i32, row: Option<usize>, redraw: bool) -> bool {
-        if !self.hud {
-            return !redraw || self.display_chat(slot);
-        }
-        if row.is_none_or(|row| self.write_row(row))
-            && (!redraw
-                || engine::custom_hud_refresh()
-                    .is_some_and(|refresh| unsafe { refresh(slot, self.id) }))
-        {
-            return true;
-        }
-        self.use_chat(slot)
+    fn refresh(&self, slot: i32) -> bool {
+        engine::custom_hud_menu().is_some_and(|hud| unsafe { (hud.refresh)(slot, self.id) })
     }
-}
-
-fn escape(text: &str) -> String {
-    let mut html = String::new();
-    for ch in text.chars().take(40) {
-        match ch {
-            '&' => html.push_str("&amp;"),
-            '<' => html.push_str("&lt;"),
-            '>' => html.push_str("&gt;"),
-            ch => html.push(ch),
-        }
-    }
-    html
 }
 
 #[derive(Default)]
 pub struct Menus {
     sessions: HashMap<i32, Session>,
-    confirmed: HashSet<i32>,
-    close_preferences: HashMap<Connection, bool>,
+    close_preferences: HashMap<u64, bool>,
     account_locations: HashMap<u64, AccountLocation>,
 }
 
 impl Menus {
-    pub fn disconnect(&mut self, slot: i32) {
-        self.close(slot, false);
-        self.confirmed.remove(&slot);
+    pub fn disconnect(&mut self, slot: i32) -> Vec<i32> {
+        self.close(slot);
+        let mut unavailable = Vec::new();
         self.sessions.retain(|&viewer, session| {
             let View::Targets(_, _, rows) = &mut session.view else {
                 return true;
@@ -483,17 +382,19 @@ impl Menus {
             };
             // Keep absolute indices stable even for selections already queued.
             rows[row] = None;
-            if session.hud {
-                if sdk::GetClientMenu(viewer) != session.id {
-                    return true;
-                }
-                session.offset = sdk::GetClientMenuOffset(viewer);
-            } else if !session.chat_visible() {
-                return false;
+            if sdk::GetClientMenu(viewer) != session.id {
+                return true;
             }
-            let visible = (session.offset..session.offset + PAGE_SIZE).contains(&(row as i32));
-            session.refresh(viewer, Some(row), visible)
+            let offset = sdk::GetClientMenuOffset(viewer);
+            let visible = (offset..offset + PAGE_SIZE).contains(&(row as i32));
+            if session.write_row(row) && (!visible || session.refresh(viewer)) {
+                return true;
+            }
+            session.destroy();
+            unavailable.push(viewer);
+            false
         });
+        unavailable
     }
 
     pub fn start_connection(&mut self, slot: i32, live: ConnectionSnapshot) {
@@ -531,11 +432,8 @@ impl Menus {
     }
 
     pub fn end_connection(&mut self, slot: i32, live: ConnectionSnapshot) {
-        if let Some(key) = live.key() {
-            self.close_preferences.remove(&key);
-        }
-        if let Some(userid) = live.userid {
-            self.close_preferences.remove(&Connection::UserId(userid));
+        if let Some(account) = live.account {
+            self.close_preferences.remove(&account);
         }
 
         self.account_locations.retain(|&account, location| {
@@ -545,69 +443,45 @@ impl Menus {
                     _ => live.account.is_none() && location.slot == Some(slot),
                 };
             if ended {
-                self.close_preferences.remove(&Connection::Account(account));
-                if let Some(userid) = location.userid {
-                    self.close_preferences.remove(&Connection::UserId(userid));
-                }
+                self.close_preferences.remove(&account);
             }
             !ended
         });
     }
 
-    pub fn close_hud(&mut self, slot: i32) {
-        if self.sessions.get(&slot).is_some_and(|session| session.hud) {
-            self.close(slot, false);
-        }
-    }
-
-    pub fn force_chat(&mut self) {
-        self.confirmed.clear();
-        self.sessions.retain(|&slot, session| {
-            if !session.hud {
-                return true;
-            }
-            if sdk::GetClientMenu(slot) == session.id {
-                session.offset = sdk::GetClientMenuOffset(slot);
-                return session.use_chat(slot);
-            }
-            session.destroy_hud();
-            false
-        });
-    }
-
     pub fn clear(&mut self) {
-        for (slot, mut session) in self.sessions.drain() {
-            session.close(slot, true);
+        for (_, mut session) in self.sessions.drain() {
+            session.destroy();
         }
-        self.confirmed.clear();
         MENU_EVENTS.take();
     }
 
-    fn close(&mut self, slot: i32, hide_chat: bool) {
+    fn close(&mut self, slot: i32) {
         if let Some(mut session) = self.sessions.remove(&slot) {
-            session.close(slot, hide_chat);
-        }
-    }
-
-    fn display(&mut self, slot: i32, mut session: Session) {
-        if (session.hud && session.display_hud(slot)) || session.use_chat(slot) {
-            self.sessions.insert(slot, session);
+            session.destroy();
         }
     }
 }
 
-fn grants(slot: i32) -> impl FnMut(&'static str) -> bool {
-    let id = engine::account(slot);
+fn display(state: &mut State, slot: i32, mut session: Session) {
+    if session.display(slot) {
+        state.menus.sessions.insert(slot, session);
+    } else {
+        state.reply(Actor::Player(slot), "menu_unavailable", "");
+    }
+}
+
+fn grants(account: u64) -> impl FnMut(&'static str) -> bool {
     let mut cache = HashMap::new();
     move |node| {
         *cache
             .entry(node)
-            .or_insert_with(|| id.is_some_and(|id| engine::account_allowed(id, node)))
+            .or_insert_with(|| engine::account_allowed(account, node))
     }
 }
 
-fn categories(slot: i32) -> Vec<Category> {
-    let mut allows = grants(slot);
+fn categories(account: u64) -> Vec<Category> {
+    let mut allows = grants(account);
     CATEGORIES
         .into_iter()
         .filter(|category| {
@@ -619,96 +493,44 @@ fn categories(slot: i32) -> Vec<Category> {
         .collect()
 }
 
-pub fn open(state: &mut State, actor: Actor, mode: Option<&str>) {
+pub fn open(state: &mut State, actor: Actor, has_args: bool) {
     let Actor::Player(slot) = actor else {
         state.reply(actor, "player_only", "");
         return;
     };
-    state.menus.close(slot, true);
-    let categories = categories(slot);
+    if has_args {
+        state.reply(actor, "usage", "!admin");
+        return;
+    }
+    state.menus.close(slot);
+    let Some(account) = engine::account(slot) else {
+        state.reply(actor, "denied", "");
+        return;
+    };
+    let categories = categories(account);
     if categories.is_empty() {
         state.reply(actor, "denied", "");
         return;
     }
-    let config = &state.config.admin.menu;
-    if mode.is_some_and(|mode| mode.eq_ignore_ascii_case("chat")) {
-        state.menus.confirmed.remove(&slot);
-    } else if config.backend == MenuBackend::Auto
-        && mode.is_some_and(|mode| mode.eq_ignore_ascii_case("hud"))
-    {
-        state.menus.confirmed.insert(slot);
-    }
-    let hud = config.backend == MenuBackend::Auto
-        && state.menus.confirmed.contains(&slot)
-        && sdk::IsMenuTypeRegistered(&Str::from_str(HUD))
-        && engine::custom_hud_refresh().is_some();
-    let live = ConnectionSnapshot::at(slot);
-    state.menus.observe_connection(slot, live);
-    let connection = live.key();
-    let close = connection
-        .and_then(|key| state.menus.close_preferences.get(&key).copied())
-        .unwrap_or(config.close_on_select);
+    state
+        .menus
+        .observe_connection(slot, ConnectionSnapshot::with_account(slot, Some(account)));
+    let close = state
+        .menus
+        .close_preferences
+        .get(&account)
+        .copied()
+        .unwrap_or(state.config.admin.menu.close_on_select);
     let zh = is_chinese(engine::phrase_language(actor).as_str());
-    state.menus.display(
+    display(
+        state,
         slot,
-        Session::new(View::Categories(categories), close, hud, zh, connection),
+        Session::new(View::Categories(categories), close, zh, account),
     );
 }
 
-pub fn input(state: &mut State, actor: Actor, text: &str) -> bool {
-    let Actor::Player(slot) = actor else {
-        return false;
-    };
-    let [digit @ b'0'..=b'9'] = *text.as_bytes() else {
-        return false;
-    };
-    if !state
-        .menus
-        .sessions
-        .get(&slot)
-        .is_some_and(|session| !session.hud)
-    {
-        return false;
-    }
-    let mut session = state.menus.sessions.remove(&slot).unwrap();
-    if !session.chat_visible() {
-        return false;
-    }
-    match digit {
-        b'0' => {
-            show_parent(state, slot, session);
-            return true;
-        }
-        b'8' if session.offset > 0 => session.offset -= PAGE_SIZE,
-        b'9' if (session.offset + PAGE_SIZE) < session.view.len() as i32 => {
-            session.offset += PAGE_SIZE;
-        }
-        b'1'..=b'7' => {
-            let row = session.offset as usize + usize::from(digit - b'1');
-            if row >= session.view.len() {
-                state.menus.sessions.insert(slot, session);
-                return false;
-            }
-            if session.view.item(row, session.zh, session.close).1 == sdk::MenuItemStyle::Disabled {
-                state.menus.sessions.insert(slot, session);
-                return true;
-            }
-            select(state, slot, session, row);
-            return true;
-        }
-        _ => {
-            state.menus.sessions.insert(slot, session);
-            return false;
-        }
-    }
-    if session.display_chat(slot) {
-        state.menus.sessions.insert(slot, session);
-    }
-    true
-}
-
-fn action_view(slot: i32, category: Category) -> View {
-    let mut allows = grants(slot);
+fn action_view(account: u64, category: Category) -> View {
+    let mut allows = grants(account);
     View::Actions(
         category,
         category
@@ -754,6 +576,7 @@ struct MenuEvent {
     action: sdk::MenuAction,
     slot: i32,
     param: i32,
+    close_at_selection: Option<bool>,
 }
 
 thread_local! {
@@ -769,20 +592,63 @@ unsafe extern "C" fn on_menu(id: sdk::MenuId, action: sdk::MenuAction, slot: i32
                 action,
                 slot,
                 param,
+                close_at_selection: None,
             })
         });
     }
 }
 
+unsafe extern "C" fn on_toggle(slot: i32, id: sdk::MenuId) {
+    // Update the SDK policy before the next click can select an action.
+    crate::boundary("menu footer", (), || {
+        crate::with_state(|state| {
+            let Some(session) = state.menus.sessions.get_mut(&slot) else {
+                return;
+            };
+            if session.id != id
+                || sdk::GetClientMenu(slot) != id
+                || engine::account(slot) != Some(session.account)
+            {
+                return;
+            }
+            // Pending selections arrived before this footer click. Keep their
+            // original policy while updating the SDK for the next selection.
+            MENU_EVENTS.with_borrow_mut(|events| {
+                for event in events {
+                    if event.id == id
+                        && event.slot == slot
+                        && event.action == sdk::MenuAction::Select
+                    {
+                        event.close_at_selection.get_or_insert(session.close);
+                    }
+                }
+            });
+            session.close = !session.close;
+            state
+                .menus
+                .close_preferences
+                .insert(session.account, session.close);
+            if !sdk::SetMenuCloseOnSelect(id, session.sdk_auto_closes(session.close))
+                || !engine::custom_hud_menu().is_some_and(|hud| {
+                    session.set_footer(hud) && unsafe { (hud.refresh)(slot, id) }
+                })
+            {
+                state.menus.close(slot);
+                state.reply(Actor::Player(slot), "menu_unavailable", "");
+            }
+        });
+    });
+}
+
 fn show_parent(state: &mut State, slot: i32, mut session: Session) {
     match session.view {
         View::Categories(_) => {
-            session.close(slot, true);
+            session.destroy();
             return;
         }
         View::Actions(..) => {}
         View::Targets(category, ..) => {
-            let view = action_view(slot, category);
+            let view = action_view(session.account, category);
             if view.len() > 0 {
                 let offset = session.parent_action_offset;
                 replace_view(state, slot, session, view, offset);
@@ -790,9 +656,9 @@ fn show_parent(state: &mut State, slot: i32, mut session: Session) {
             }
         }
     }
-    let categories = categories(slot);
+    let categories = categories(session.account);
     if categories.is_empty() {
-        session.close(slot, true);
+        session.destroy();
         state.reply(Actor::Player(slot), "denied", "");
     } else {
         replace_view(state, slot, session, View::Categories(categories), 0);
@@ -800,32 +666,31 @@ fn show_parent(state: &mut State, slot: i32, mut session: Session) {
 }
 
 fn replace_view(state: &mut State, slot: i32, mut session: Session, view: View, offset: i32) {
-    session.destroy_hud();
+    session.destroy();
     session.offset = offset.min(view.len().saturating_sub(1) as i32 / PAGE_SIZE * PAGE_SIZE);
     session.view = view;
-    state.menus.display(slot, session);
+    display(state, slot, session);
 }
 
-fn select(state: &mut State, slot: i32, mut session: Session, row: usize) {
+fn select(
+    state: &mut State,
+    slot: i32,
+    mut session: Session,
+    row: usize,
+    prefer_close: bool,
+    closed_on_select: bool,
+) {
     let actor = Actor::Player(slot);
-    let mut close = session.closes_after_action();
+    let mut close = session.closes_after_action(prefer_close);
     let mut changed_row = None;
     match &mut session.view {
         View::Categories(categories) => {
-            if let Some(&category) = categories.get(row) {
-                let view = action_view(slot, category);
-                if view.len() != 0 {
-                    replace_view(state, slot, session, view, 0);
-                    return;
-                }
-                state.reply(actor, "denied", "");
-            } else {
-                session.close = !session.close;
-                if let Some(key) = session.connection {
-                    state.menus.close_preferences.insert(key, session.close);
-                }
-                changed_row = Some(row);
+            let view = action_view(session.account, categories[row]);
+            if view.len() != 0 {
+                replace_view(state, slot, session, view, 0);
+                return;
             }
+            state.reply(actor, "denied", "");
         }
         View::Actions(Category::Server, actions) => {
             dispatch::run(state, actor, actions[row].command(false), &[]);
@@ -851,14 +716,14 @@ fn select(state: &mut State, slot: i32, mut session: Session, row: usize) {
             match select_target(state, actor, action, &mut rows[row], close) {
                 TargetPick::Close => close = true,
                 TargetPick::Stay => close = false,
-                TargetPick::Stale if session.hud => {
+                TargetPick::Stale => {
                     // NativeBase reuses a HUD on same-page refresh. Retire
                     // this handle so a delayed click cannot use the new label.
-                    session.destroy_hud();
-                    state.menus.display(slot, session);
+                    session.destroy();
+                    display(state, slot, session);
                     return;
                 }
-                TargetPick::Stale | TargetPick::Refresh => {
+                TargetPick::Refresh => {
                     close = false;
                     changed_row = Some(row);
                 }
@@ -866,19 +731,21 @@ fn select(state: &mut State, slot: i32, mut session: Session, row: usize) {
         }
     }
 
-    if close || (session.hud && sdk::GetClientMenu(slot) != session.id) {
-        session.close(slot, true);
+    if close || (!closed_on_select && sdk::GetClientMenu(slot) != session.id) {
+        session.destroy();
         return;
     }
-    let keep = if session.hud && state.config.admin.menu.backend == MenuBackend::Chat {
-        // Reload may have switched the backend while this session was out of the map.
-        session.use_chat(slot)
-    } else {
-        let redraw = changed_row.is_some() || session.view.executes_action();
-        session.refresh(slot, changed_row, redraw)
-    };
-    if keep {
+    let redraw = changed_row.is_some() || session.view.executes_action();
+    // The final queued selection already closed this display in the SDK. Keep
+    // the session for that selection without writing to or refreshing the HUD.
+    if closed_on_select
+        || (changed_row.is_none_or(|row| session.write_row(row))
+            && (!redraw || session.refresh(slot)))
+    {
         state.menus.sessions.insert(slot, session);
+    } else {
+        session.destroy();
+        state.reply(actor, "menu_unavailable", "");
     }
 }
 
@@ -994,27 +861,42 @@ fn status_error(state: &State, actor: Actor, action: &AdminAction, error: &dyn s
 }
 
 pub fn frame(state: &mut State) {
+    let events = MENU_EVENTS.take();
+    // The SDK emits Select, End for auto-close and Cancel, End for other
+    // closures. Only auto-close leaves earlier selections eligible to run.
+    let auto_closed: HashSet<_> = events
+        .iter()
+        .zip(events.iter().skip(1))
+        .filter_map(|(pick, end)| {
+            (pick.action == sdk::MenuAction::Select
+                && end.action == sdk::MenuAction::End
+                && pick.id == end.id
+                && pick.slot == end.slot)
+                .then_some((pick.slot, pick.id))
+        })
+        .collect();
     let mut toggle_picks = HashSet::new();
     for MenuEvent {
         id,
         action,
         slot,
         param,
-    } in MENU_EVENTS.take()
+        close_at_selection,
+    } in events
     {
         if !state
             .menus
             .sessions
             .get(&slot)
-            .is_some_and(|session| session.hud && session.id == id)
+            .is_some_and(|session| session.id == id)
         {
             continue;
         }
         let current = sdk::GetClientMenu(slot);
         let session = &state.menus.sessions[&slot];
-        if action == sdk::MenuAction::Select
-            && !(current == id || (current == 0 && session.sdk_auto_closes()))
-        {
+        let prefer_close = close_at_selection.unwrap_or(session.close);
+        let closed_on_select = current == 0 && auto_closed.contains(&(slot, id));
+        if action == sdk::MenuAction::Select && current != id && !closed_on_select {
             // A later Cancel/End still owns cleanup and can carry ExitBack.
             continue;
         }
@@ -1027,8 +909,8 @@ pub fn frame(state: &mut State) {
             continue;
         }
         let mut session = state.menus.sessions.remove(&slot).unwrap();
-        if !engine::online(slot) {
-            session.destroy_hud();
+        if engine::account(slot) != Some(session.account) {
+            session.destroy();
             continue;
         }
         if current == id {
@@ -1036,24 +918,23 @@ pub fn frame(state: &mut State) {
         }
         match action {
             sdk::MenuAction::Select if (0..session.view.len() as i32).contains(&param) => {
-                select(state, slot, session, param as usize);
+                select(
+                    state,
+                    slot,
+                    session,
+                    param as usize,
+                    prefer_close,
+                    closed_on_select,
+                );
             }
             sdk::MenuAction::Cancel if current == 0 && param == EXIT_BACK => {
                 show_parent(state, slot, session);
             }
-            sdk::MenuAction::Cancel if current == 0 && session.hud && param == INTERRUPTED => {
-                if session.use_chat(slot) {
-                    state.menus.sessions.insert(slot, session);
-                }
+            sdk::MenuAction::Cancel if current == 0 && param == INTERRUPTED => {
+                session.destroy();
+                state.reply(Actor::Player(slot), "menu_unavailable", "");
             }
-            _ => session.destroy_hud(),
-        }
-    }
-
-    for (&slot, session) in &mut state.menus.sessions {
-        if session.hud && sdk::GetClientMenu(slot) == session.id {
-            // Retain the last page if the next native redraw fails.
-            session.offset = sdk::GetClientMenuOffset(slot);
+            _ => session.destroy(),
         }
     }
 }

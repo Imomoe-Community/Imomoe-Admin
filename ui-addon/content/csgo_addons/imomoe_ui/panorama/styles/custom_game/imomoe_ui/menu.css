@@ -36,6 +36,12 @@
 	margin-left: 0px;
 }
 
+.menu-card.passive
+{
+	border-color: #C4D6E81A;
+	border-top-color: #E87A9873;
+}
+
 .menu-header,
 .menu-list
 {
@@ -175,6 +181,90 @@
 	visibility: collapse;
 }
 
+.menu-passive-hint
+{
+	visibility: collapse;
+	margin-top: 8px;
+	padding: 5px 10px;
+	border: 1px solid #C4D6E824;
+	border-radius: 12px;
+	background-color: #C4D6E80D;
+	color: #C4D6E8FF;
+	font-size: 13px;
+	white-space: normal;
+}
+
+.menu-card.passive .menu-passive-hint
+{
+	visibility: visible;
+}
+
+.menu-card.passive .menu-passive-hint.hidden,
+.menu-card.passive .menu-footer
+{
+	visibility: collapse;
+}
+
+.menu-toggle
+{
+	width: 100%;
+	min-height: 34px;
+	margin-top: 5px;
+	padding: 6px 10px;
+	flow-children: right;
+	border: 1px solid #C4D6E822;
+	border-radius: 5px;
+	background-color: #FFFFFF0B;
+}
+
+.menu-toggle:hover
+{
+	border-color: #72D6E46B;
+	background-color: #62C6D61C;
+}
+
+.menu-toggle-box
+{
+	width: 17px;
+	height: 17px;
+	vertical-align: center;
+	border: 1px solid #8C9AABFF;
+	border-radius: 3px;
+	background-color: #0B0E13FF;
+}
+
+.menu-toggle-check
+{
+	width: 5px;
+	height: 9px;
+	horizontal-align: center;
+	vertical-align: center;
+	margin-bottom: 2px;
+	border-right: 2px solid #10141AFF;
+	border-bottom: 2px solid #10141AFF;
+	transform: rotateZ( 45deg );
+	visibility: collapse;
+}
+
+.menu-toggle.checked .menu-toggle-box
+{
+	border-color: #9EEAF4FF;
+	background-color: #72D6E4FF;
+}
+
+.menu-toggle.checked .menu-toggle-check
+{
+	visibility: visible;
+}
+
+.menu-toggle-text
+{
+	vertical-align: center;
+	margin-left: 9px;
+	color: #D8E2ECFF;
+	font-size: 14px;
+}
+
 .menu-footer
 {
 	width: 100%;
@@ -250,7 +340,8 @@
 
 .menu-card.hidden,
 .menu-row.hidden,
-.menu-nav.hidden
+.menu-nav.hidden,
+.menu-toggle.hidden
 {
 	visibility: collapse;
 }

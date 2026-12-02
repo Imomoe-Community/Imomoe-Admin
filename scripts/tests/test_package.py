@@ -31,7 +31,7 @@ class PackageDependencyTests(unittest.TestCase):
 
     def write_dependencies(
         self, nativebase_asset_version, provider_version=None, *, mismatched_method=False,
-        sdk_constraint="3.5.2", hud=False,
+        sdk_constraint="3.5.2", hud=None,
     ):
         provider_version = provider_version or nativebase_asset_version
         nativebase = json.loads(json.dumps(self.nativebase_consumer))
@@ -39,9 +39,9 @@ class PackageDependencyTests(unittest.TestCase):
         next(item for item in nativebase["dependencies"] if item["name"] == "s2sdk")["constraints"] = sdk_constraint
         if mismatched_method:
             nativebase["methods"][0]["retType"]["type"] = "bool"
-        if hud:
-            manifest = json.loads((ROOT / "bindings/imomoe_native_base_hud.pplugin").read_bytes())
-            nativebase["methods"].extend(manifest["methods"])
+        if hud is not None:
+            nativebase["methods"].extend(hud["methods"])
+            nativebase["prototypes"] = hud["prototypes"]
         native_archive = self.dependencies / (
             f"imomoe-native-base-{nativebase_asset_version}-windows-x64.zip"
         )
@@ -59,8 +59,11 @@ class PackageDependencyTests(unittest.TestCase):
                 json.dumps(self.sdk),
             )
 
-    def test_default_selection_uses_the_published_0_4_provider(self):
-        self.write_dependencies("0.4.0")
+    def hud_binding(self):
+        return json.loads((ROOT / "bindings/imomoe_native_base_hud.pplugin").read_bytes())
+
+    def test_default_selection_pairs_nativebase_0_7_with_both_hud_exports(self):
+        self.write_dependencies("0.7.0", hud=self.hud_binding())
         package.verify_dependencies(self.dependencies, "windows-x64")
 
     def test_explicit_selection_checks_0_5_provider_version_and_consumed_abi(self):
@@ -69,14 +72,24 @@ class PackageDependencyTests(unittest.TestCase):
             self.dependencies, "windows-x64", nativebase_package_version="0.5.0"
         )
 
-    def test_hud_abi_is_required_only_in_hud_capable_provider_versions(self):
-        self.write_dependencies("0.6.0")
-        package.verify_dependencies(self.dependencies, "windows-x64", "0.6.0")
-        self.write_dependencies("0.6.1")
-        with self.assertRaisesRegex(ValueError, "ABI mismatch: methods RefreshCustomHudMenu"):
-            package.verify_dependencies(self.dependencies, "windows-x64", "0.6.1")
-        self.write_dependencies("0.6.1", hud=True)
-        package.verify_dependencies(self.dependencies, "windows-x64", "0.6.1")
+    def test_older_explicit_provider_can_pair_for_direct_commands(self):
+        self.write_dependencies("0.4.0")
+        package.verify_dependencies(self.dependencies, "windows-x64", "0.4.0")
+
+    def test_hud_pairing_rejects_a_missing_toggle_export_or_wrong_callback_abi(self):
+        missing_toggle = self.hud_binding()
+        missing_toggle["methods"] = [
+            m for m in missing_toggle["methods"] if m["name"] != "SetCustomHudMenuToggle"
+        ]
+        self.write_dependencies("0.7.0", hud=missing_toggle)
+        with self.assertRaisesRegex(ValueError, "ABI mismatch: methods SetCustomHudMenuToggle"):
+            package.verify_dependencies(self.dependencies, "windows-x64")
+
+        wrong_callback = self.hud_binding()
+        wrong_callback["prototypes"][0]["paramTypes"][1]["type"] = "int32"
+        self.write_dependencies("0.7.0", hud=wrong_callback)
+        with self.assertRaisesRegex(ValueError, "ABI mismatch: prototypes CustomHudMenuToggleCallback"):
+            package.verify_dependencies(self.dependencies, "windows-x64")
 
     def test_manifest_version_must_match_the_selected_asset(self):
         self.write_dependencies("0.5.0", provider_version="0.4.0")

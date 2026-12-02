@@ -226,13 +226,14 @@ fn with_state<T>(run: impl FnOnce(&mut State) -> T) -> Option<T> {
                         }
                     }
                     Lifecycle::Disconnect(slot) => {
-                        state.menus.disconnect(slot);
+                        for viewer in state.menus.disconnect(slot) {
+                            state.reply(Actor::Player(viewer), "menu_unavailable", "");
+                        }
                         state.cleanup_slot(slot);
                     }
                     Lifecycle::SessionStart(slot, live) => state.menus.start_connection(slot, live),
                     Lifecycle::SessionEnd(slot, live) => state.menus.end_connection(slot, live),
                     Lifecycle::Death(slot) => {
-                        state.menus.close_hud(slot);
                         state.restore_movement(slot);
                     }
                     Lifecycle::Deleted(handle) => state.deleted(handle),
@@ -279,7 +280,7 @@ fn handle_console<'a>(actor: Actor, mut args: impl Iterator<Item = &'a str>) {
         return;
     };
     if action.eq_ignore_ascii_case("admin") {
-        with_state(|state| menu::open(state, actor, args.next()));
+        with_state(|state| menu::open(state, actor, args.next().is_some()));
     } else if let Some(cmd) = lookup(action, false) {
         let args: Vec<_> = args.map(str::to_owned).collect();
         with_state(|state| dispatch::run(state, actor, cmd, &args));
@@ -307,7 +308,7 @@ unsafe extern "C" fn on_chat_trigger(
         let name = args.next();
         if name.is_some_and(|name| name.eq_ignore_ascii_case("admin")) {
             if let Some(actor) = actor(slot) {
-                with_state(|state| menu::open(state, actor, args.next()));
+                with_state(|state| menu::open(state, actor, args.next().is_some()));
             }
             return ResultType::Stop;
         }
@@ -352,7 +353,7 @@ fn handle_say(slot: i32, name: &str, unquoted: &str) -> ResultType {
             let mut parts = input.split_whitespace();
             let name = parts.next().unwrap_or_default();
             if name.eq_ignore_ascii_case("admin") {
-                menu::open(state, actor, parts.next());
+                menu::open(state, actor, parts.next().is_some());
                 return ResultType::Stop;
             }
             if let Some(cmd) = lookup(name, true) {
@@ -362,9 +363,6 @@ fn handle_say(slot: i32, name: &str, unquoted: &str) -> ResultType {
                 }
                 return ResultType::Stop;
             }
-        }
-        if menu::input(state, actor, unquoted) {
-            return ResultType::Stop;
         }
         match state.has(slot, Kind::Gag) {
             Ok(false) => ResultType::Continue,

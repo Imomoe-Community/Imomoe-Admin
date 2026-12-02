@@ -217,22 +217,40 @@ fn community_chat(mut recipients: impl Iterator<Item = i32>, text: &str) {
 }
 
 type RefreshCustomHudMenu = unsafe extern "C" fn(i32, sdk::MenuId) -> bool;
+type CustomHudMenuToggleCallback = unsafe extern "C" fn(i32, sdk::MenuId);
+type SetCustomHudMenuToggle =
+    unsafe extern "C" fn(sdk::MenuId, &Str, bool, Option<CustomHudMenuToggleCallback>) -> bool;
 
-// The language module fills this storage only when the provider exports the
-// HUD enhancement. The two legacy NativeBase methods remain required.
+// Only the menu needs these 0.7.0 exports. Direct commands use the required
+// NativeBase bindings and can still run with older providers.
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub(crate) static mut __imomoe_native_base_RefreshCustomHudMenu: Option<RefreshCustomHudMenu> =
     None;
 
-pub fn custom_hud_refresh() -> Option<RefreshCustomHudMenu> {
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub(crate) static mut __imomoe_native_base_SetCustomHudMenuToggle: Option<SetCustomHudMenuToggle> =
+    None;
+
+#[derive(Clone, Copy)]
+pub struct CustomHudMenu {
+    pub refresh: RefreshCustomHudMenu,
+    pub set_toggle: SetCustomHudMenuToggle,
+}
+
+pub fn custom_hud_menu() -> Option<CustomHudMenu> {
     let view = |text: &str| StrView {
         data: text.as_ptr(),
         size: text.len(),
     };
+    let refresh = unsafe { __imomoe_native_base_RefreshCustomHudMenu }?;
+    let set_toggle = unsafe { __imomoe_native_base_SetCustomHudMenuToggle }?;
     // The language module does not clear optional imports on provider unload.
-    unsafe { __imomoe_native_base_RefreshCustomHudMenu }
-        .filter(|_| plugify::is_loaded(view("imomoe_native_base"), view(">=0.6.1")))
+    plugify::is_loaded(view("imomoe_native_base"), view(">=0.7.0")).then_some(CustomHudMenu {
+        refresh,
+        set_toggle,
+    })
 }
 
 pub fn require_bindings() -> Result<(), Box<dyn std::error::Error>> {
@@ -250,7 +268,7 @@ pub fn require_bindings() -> Result<(), Box<dyn std::error::Error>> {
         __s2sdk_IsClientSourceTV, __s2sdk_GetClientName, __s2sdk_GetClientTeam,
         __s2sdk_GetClientSteamID64, __s2sdk_GetClientLanguageCode, __s2sdk_GetClientPawn,
         __s2sdk_EntPointerToEntHandle, __s2sdk_PrintToChat, __s2sdk_PrintToChatColored, __s2sdk_PrintToServer,
-        __s2sdk_PrintCentreHtml, __s2sdk_KickClient, __s2sdk_GetClientListening, __s2sdk_SetClientListening,
+        __s2sdk_KickClient, __s2sdk_GetClientListening, __s2sdk_SetClientListening,
         __s2sdk_OnClientAuthenticated_Register, __s2sdk_OnClientAuthenticated_Unregister,
         __s2sdk_OnClientDisconnect_Register, __s2sdk_OnClientDisconnect_Unregister,
         __s2sdk_OnClientSessionStart_Register, __s2sdk_OnClientSessionStart_Unregister, __s2sdk_OnClientSessionEnd_Register,

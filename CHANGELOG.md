@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.4.0]
+
+### 简体中文
+
+- `!admin` 直接打开 NativeBase 0.7.0+ 自定义 HUD，死亡后仍可使用。移除数字菜单、`!admin hud`、`!admin chat` 和 `menu.backend`。菜单不可用时提示安装所需 UI 资源，直接管理指令仍可使用。
+- 「选择后关闭」移到各级菜单的底部复选框。切换时原位刷新，保留页码与光标；偏好跟随本次 Steam 连接。
+
+### English
+
+- `!admin` opens the NativeBase 0.7.0+ custom HUD directly, even while dead. The digit menu, `!admin hud`, `!admin chat`, and `menu.backend` are removed. If the HUD is unavailable, chat explains the requirements and direct admin commands remain available.
+- Every menu level has a **Close after action** footer checkbox. It updates in place without moving the cursor or changing pages. The preference follows the current Steam connection.
+
+---
+
 ## [0.3.0]
 
 ### 简体中文
