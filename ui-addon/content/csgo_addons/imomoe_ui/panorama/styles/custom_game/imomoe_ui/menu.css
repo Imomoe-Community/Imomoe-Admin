@@ -1,5 +1,5 @@
 /* Imomoe UI Public Default Theme: Tactical Smoked Glass (CS2 Native)
- * Left-docked for moderation & vote menus so the center crosshair stays clear.
+ * Left-docked for moderation, !fr, & vote menus so the center crosshair stays clear.
  * Add class "pos-center" on #MenuRoot for centered decision menus.
  */
 
@@ -11,19 +11,19 @@
 
 .menu-card
 {
-	width: 392px;
-	max-width: 440px;
+	width: 396px;
+	max-width: 444px;
 	flow-children: down;
 	horizontal-align: left;
 	vertical-align: center;
 	margin-left: 42px;
 	padding: 18px 18px 16px 18px;
-	border: 1px solid #C4D6E82E;
-	border-top: 2px solid #E87A98FF;
-	border-radius: 8px;
-	background-color: gradient( linear, 0% 0%, 0% 100%, from( #10141AE8 ), to( #0B0E13F2 ) );
-	background-blur: gaussian( 6, 6, 1 );
-	box-shadow: #000000B0 0px 14px 36px 0px;
+	border: 1px solid #C8D8F036;
+	border-top: 2px solid #F08AA8FF;
+	border-radius: 14px;
+	background-color: gradient( linear, 0% 0%, 100% 100%, from( #18202CEB ), color-stop( 0.52, #111620F0 ), to( #0A0D13F6 ) );
+	background-blur: gaussian( 7, 7, 1 );
+	box-shadow: #04060ACC 0px 18px 44px 0px;
 	font-family: 'Noto Sans', Stratum2;
 	transition-property: opacity, transform;
 	transition-duration: 0.14s;
@@ -38,8 +38,9 @@
 
 .menu-card.passive
 {
-	border-color: #C4D6E81A;
-	border-top-color: #E87A9873;
+	opacity: 0.94;
+	border-color: #C8D8F022;
+	border-top-color: #F08AA880;
 }
 
 .menu-header,
@@ -53,13 +54,13 @@
 {
 	padding-bottom: 11px;
 	margin-bottom: 10px;
-	border-bottom: 1px solid #C4D6E820;
+	border-bottom: 1px solid #C8D8F024;
 }
 
 .menu-title
 {
 	width: 100%;
-	color: #F1F5F9FF;
+	color: #F5F8FCFF;
 	font-size: 21px;
 	font-weight: bold;
 	letter-spacing: 0.4px;
@@ -69,7 +70,7 @@
 .menu-subtitle
 {
 	width: 100%;
-	color: #8C9AABFF;
+	color: #96A5B8FF;
 	font-size: 13px;
 	margin-top: 3px;
 	white-space: normal;
@@ -78,44 +79,47 @@
 .menu-row,
 .menu-nav
 {
-	border: 1px solid #FFFFFF12;
-	background-color: #FFFFFF0B;
+	border: 1px solid #C8D8F01E;
+	background-color: #E2ECFA12;
 	transition-property: background-color, border-color, transform;
-	transition-duration: 0.10s;
+	transition-duration: 0.11s;
 	transition-timing-function: ease-out;
 }
 
 .menu-row
 {
 	width: 100%;
-	min-height: 38px;
-	margin-bottom: 5px;
-	padding: 7px 12px;
+	min-height: 39px;
+	margin-bottom: 6px;
+	padding: 8px 12px;
 	border-left: 2px solid #00000000;
-	border-radius: 5px;
+	border-radius: 8px;
+	transform: translateX( 0px );
 }
 
 .menu-row-text
 {
 	width: 100%;
 	vertical-align: center;
-	color: #E6EDF5FF;
+	color: #E5ECF4FF;
 	font-size: 15px;
 	white-space: normal;
 }
 
 .menu-row:hover
 {
-	background-color: #E87A9826;
-	border-color: #E87A9860;
-	border-left: 2px solid #F08CA8FF;
+	background-color: #F08AA82B;
+	border-color: #F08AA87A;
+	border-left: 2px solid #F49BB4FF;
+	transform: translateX( 2px );
 	sound: "UIPanorama.mainmenu_rollover";
 }
 
 .menu-row:active
 {
-	background-color: #E87A9840;
-	border-color: #F08CA8AA;
+	background-color: #F08AA845;
+	border-color: #F49BB4BF;
+	transform: translateX( 1px );
 	sound: "UIPanorama.generic_button_press";
 }
 
@@ -126,9 +130,9 @@
 
 .menu-row.selected
 {
-	background-color: #62C6D629;
-	border-color: #72D6E473;
-	border-left: 2px solid #72D6E4FF;
+	background-color: #5EC8DA2C;
+	border-color: #74DCEB7A;
+	border-left: 2px solid #74DCEBFF;
 }
 
 .menu-row.selected .menu-row-text
@@ -139,9 +143,10 @@
 
 .menu-row.selected:hover
 {
-	background-color: #62C6D640;
-	border-color: #9EEAF4CC;
-	border-left: 2px solid #9EEAF4FF;
+	background-color: #5EC8DA42;
+	border-color: #A2EFFAFF;
+	border-left: 2px solid #A2EFFAFF;
+	transform: translateX( 2px );
 	sound: "UIPanorama.mainmenu_rollover";
 }
 
@@ -152,9 +157,10 @@
 .menu-nav.disabled:hover,
 .menu-nav.disabled:active
 {
-	background-color: #FFFFFF05;
-	border-color: #FFFFFF0A;
+	background-color: #FFFFFF06;
+	border-color: #FFFFFF0D;
 	border-left: 2px solid #00000000;
+	transform: translateX( 0px );
 	sound: "";
 }
 
@@ -162,7 +168,7 @@
 .menu-row.disabled:hover .menu-row-text,
 .menu-nav.disabled Label
 {
-	color: #647180FF;
+	color: #627082FF;
 }
 
 .menu-row.spacer,
@@ -173,6 +179,7 @@
 	padding: 0px;
 	border: 0px solid #00000000;
 	background-color: #00000000;
+	transform: translateX( 0px );
 	sound: "";
 }
 
@@ -185,12 +192,14 @@
 {
 	visibility: collapse;
 	margin-top: 8px;
-	padding: 5px 10px;
-	border: 1px solid #C4D6E824;
-	border-radius: 12px;
-	background-color: #C4D6E80D;
-	color: #C4D6E8FF;
+	padding: 7px 12px;
+	border: 1px solid #C8D8F02C;
+	border-radius: 8px;
+	background-color: #E2ECFA12;
+	color: #D2DFEEFF;
 	font-size: 13px;
+	font-weight: bold;
+	text-align: center;
 	white-space: normal;
 }
 
@@ -208,19 +217,29 @@
 .menu-toggle
 {
 	width: 100%;
-	min-height: 34px;
-	margin-top: 5px;
-	padding: 6px 10px;
+	min-height: 36px;
+	margin-top: 6px;
+	padding: 7px 12px;
 	flow-children: right;
-	border: 1px solid #C4D6E822;
-	border-radius: 5px;
-	background-color: #FFFFFF0B;
+	border: 1px solid #C8D8F024;
+	border-radius: 8px;
+	background-color: #E2ECFA0F;
+	transition-property: background-color, border-color;
+	transition-duration: 0.11s;
+	transition-timing-function: ease-out;
 }
 
 .menu-toggle:hover
 {
-	border-color: #72D6E46B;
-	background-color: #62C6D61C;
+	border-color: #74DCEB7A;
+	background-color: #5EC8DA24;
+	sound: "UIPanorama.mainmenu_rollover";
+}
+
+.menu-toggle:active
+{
+	background-color: #5EC8DA3B;
+	sound: "UIPanorama.generic_button_press";
 }
 
 .menu-toggle-box
@@ -228,9 +247,12 @@
 	width: 17px;
 	height: 17px;
 	vertical-align: center;
-	border: 1px solid #8C9AABFF;
-	border-radius: 3px;
-	background-color: #0B0E13FF;
+	border: 1px solid #8C9EB2FF;
+	border-radius: 4px;
+	background-color: #0A0D13E6;
+	transition-property: background-color, border-color;
+	transition-duration: 0.11s;
+	transition-timing-function: ease-out;
 }
 
 .menu-toggle-check
@@ -240,16 +262,16 @@
 	horizontal-align: center;
 	vertical-align: center;
 	margin-bottom: 2px;
-	border-right: 2px solid #10141AFF;
-	border-bottom: 2px solid #10141AFF;
+	border-right: 2px solid #0A0D13FF;
+	border-bottom: 2px solid #0A0D13FF;
 	transform: rotateZ( 45deg );
 	visibility: collapse;
 }
 
 .menu-toggle.checked .menu-toggle-box
 {
-	border-color: #9EEAF4FF;
-	background-color: #72D6E4FF;
+	border-color: #A2EFFAFF;
+	background-color: #74DCEBFF;
 }
 
 .menu-toggle.checked .menu-toggle-check
@@ -259,10 +281,18 @@
 
 .menu-toggle-text
 {
+	width: fill-parent-flow( 1.0 );
 	vertical-align: center;
 	margin-left: 9px;
-	color: #D8E2ECFF;
+	color: #DCE5F0FF;
 	font-size: 14px;
+	white-space: normal;
+}
+
+.menu-toggle.checked .menu-toggle-text,
+.menu-toggle:hover .menu-toggle-text
+{
+	color: #FFFFFFFF;
 }
 
 .menu-footer
@@ -271,7 +301,7 @@
 	height: 44px;
 	margin-top: 8px;
 	padding-top: 10px;
-	border-top: 1px solid #C4D6E820;
+	border-top: 1px solid #C8D8F024;
 }
 
 .menu-nav
@@ -279,21 +309,19 @@
 	width: 31%;
 	height: 34px;
 	vertical-align: bottom;
-	border-radius: 5px;
-	background-color: #FFFFFF0D;
-	border: 1px solid #C4D6E822;
+	border-radius: 8px;
 }
 
 .menu-nav:hover
 {
-	background-color: #E87A982E;
-	border-color: #E87A987A;
+	background-color: #F08AA82E;
+	border-color: #F08AA885;
 	sound: "UIPanorama.mainmenu_rollover";
 }
 
 .menu-nav:active
 {
-	background-color: #E87A9847;
+	background-color: #F08AA84A;
 	sound: "UIPanorama.generic_button_press";
 }
 
@@ -301,7 +329,7 @@
 {
 	horizontal-align: center;
 	vertical-align: center;
-	color: #D8E2ECFF;
+	color: #DCE5F0FF;
 	font-size: 14px;
 	font-weight: bold;
 }
@@ -317,19 +345,19 @@
 #Close
 {
 	horizontal-align: right;
-	background-color: #D64E5C24;
-	border-color: #D64E5C52;
+	background-color: #D9536226;
+	border-color: #E464745E;
 }
 
 #Close Label
 {
-	color: #F3B5BCFF;
+	color: #F5BDC4FF;
 }
 
 #Close:hover
 {
-	background-color: #D64E5C47;
-	border-color: #E86876CC;
+	background-color: #D9536247;
+	border-color: #EF7381D4;
 	sound: "UIPanorama.mainmenu_rollover";
 }
 
@@ -341,7 +369,8 @@
 .menu-card.hidden,
 .menu-row.hidden,
 .menu-nav.hidden,
-.menu-toggle.hidden
+.menu-toggle.hidden,
+.menu-passive-hint.hidden
 {
 	visibility: collapse;
 }

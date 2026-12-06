@@ -1,6 +1,6 @@
 # Admin mouse-menu addon
 
-The two Panorama resources render the NativeBase `custom_hud` menu for `!admin`. You can restyle them without rebuilding either plugin. Keep the panel IDs, dialog-variable names, and the `hidden`, `disabled`, `selected`, `spacer`, `passive`, and `checked` classes: NativeBase uses them to render each page and route clicks.
+The two Panorama resources render the NativeBase `custom_hud` menu for `!admin` using the shared `Tactical Smoked Glass` visual style. You can restyle them without rebuilding either plugin. Keep the panel IDs, dialog-variable names, and the `hidden`, `disabled`, `selected`, `spacer`, `passive`, and `checked` classes: NativeBase uses them to render each page and route clicks.
 
 ## Build and mount
 
