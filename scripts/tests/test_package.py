@@ -50,23 +50,23 @@ class PackageDependencyTests(unittest.TestCase):
             )
 
     def test_default_selection_pairs_nativebase_0_7_with_the_consumed_abi(self):
-        self.write_dependencies("0.7.0")
+        self.write_dependencies("0.7.1")
         package.verify_dependencies(self.dependencies, "windows-x64")
 
     def test_explicit_selection_accepts_a_newer_abi_compatible_provider(self):
-        self.write_dependencies("0.7.1")
+        self.write_dependencies("0.7.2")
         package.verify_dependencies(
-            self.dependencies, "windows-x64", nativebase_package_version="0.7.1"
+            self.dependencies, "windows-x64", nativebase_package_version="0.7.2"
         )
 
     def test_pairing_rejects_missing_hud_exports(self):
-        for name in ("SetCustomHudMenuToggle", "RefreshCustomHudMenu"):
+        for name in ("SetCustomHudMenuToggle", "RefreshCustomHudMenu", "SetCustomHudMenuSubtitle"):
             with self.subTest(name=name):
                 provider = {
                     **self.nativebase_consumer,
                     "methods": [m for m in self.nativebase_consumer["methods"] if m["name"] != name],
                 }
-                self.write_dependencies("0.7.0", provider=provider)
+                self.write_dependencies("0.7.1", provider=provider)
                 with self.assertRaisesRegex(ValueError, f"ABI mismatch: methods {name}"):
                     package.verify_dependencies(self.dependencies, "windows-x64")
 
@@ -74,22 +74,22 @@ class PackageDependencyTests(unittest.TestCase):
         provider = copy.deepcopy(self.nativebase_consumer)
         callback = next(p for p in provider["prototypes"] if p["name"] == "CustomHudMenuToggleCallback")
         callback["paramTypes"][1]["type"] = "int32"
-        self.write_dependencies("0.7.0", provider=provider)
+        self.write_dependencies("0.7.1", provider=provider)
         with self.assertRaisesRegex(ValueError, "ABI mismatch: prototypes CustomHudMenuToggleCallback"):
             package.verify_dependencies(self.dependencies, "windows-x64")
 
     def test_manifest_version_must_match_the_selected_asset(self):
-        self.write_dependencies("0.7.1", provider=self.nativebase_consumer)
-        with self.assertRaisesRegex(ValueError, r"selected imomoe_native_base 0\.7\.1, got 0\.7\.0"):
+        self.write_dependencies("0.7.2", provider=self.nativebase_consumer)
+        with self.assertRaisesRegex(ValueError, r"selected imomoe_native_base 0\.7\.2, got 0\.7\.1"):
             package.verify_dependencies(
-                self.dependencies, "windows-x64", nativebase_package_version="0.7.1"
+                self.dependencies, "windows-x64", nativebase_package_version="0.7.2"
             )
 
     def test_incompatible_consumed_signature_is_rejected(self):
         provider = copy.deepcopy(self.nativebase_consumer)
         respawn = next(m for m in provider["methods"] if m["name"] == "ForceRespawnClient")
         respawn["retType"]["type"] = "bool"
-        self.write_dependencies("0.7.0", provider=provider)
+        self.write_dependencies("0.7.1", provider=provider)
         with self.assertRaisesRegex(ValueError, "ABI mismatch: methods ForceRespawnClient"):
             package.verify_dependencies(self.dependencies, "windows-x64")
 
@@ -112,7 +112,7 @@ class PackageDependencyTests(unittest.TestCase):
     def test_nativebase_sdk_pair_constraint_is_checked_even_when_abi_matches(self):
         provider = copy.deepcopy(self.nativebase_consumer)
         next(item for item in provider["dependencies"] if item["name"] == "s2sdk")["constraints"] = "3.4.3"
-        self.write_dependencies("0.7.0", provider=provider)
+        self.write_dependencies("0.7.1", provider=provider)
         with self.assertRaisesRegex(ValueError, "Selected s2sdk 3.5.2 does not satisfy 3.4.3"):
             package.verify_dependencies(self.dependencies, "windows-x64")
 
@@ -120,7 +120,7 @@ class PackageDependencyTests(unittest.TestCase):
         admin = json.loads((ROOT / "imomoe_admin.pplugin").read_bytes())
         next(item for item in admin["dependencies"] if item["name"] == "s2sdk")["constraints"] = ">=3.6.0"
         with patch.object(package, "ROOT", self._root_with_admin(admin)):
-            self.write_dependencies("0.7.0")
+            self.write_dependencies("0.7.1")
             with self.assertRaisesRegex(ValueError, "Selected s2sdk 3.5.2 does not satisfy >=3.6.0"):
                 package.verify_dependencies(self.dependencies, "windows-x64")
         admin = json.loads((ROOT / "imomoe_admin.pplugin").read_bytes())
