@@ -30,7 +30,7 @@
 | :--- | :--- |
 | **Plugify 框架**<br><sub><sup>Plugify Host</sup></sub> | `v3.1.0+`，需加载 Rust / Go 语言模块、PolyHook、Configs 与 Translations。<br><sub><sup>`v3.1.0+` with Rust and Go language modules, PolyHook, Configs, and Translations.</sup></sub> |
 | **S2SDK** | 运行最低 `3.5.2`。本仓可复现验收构建固定 fork `3.5.2@86efb99`（SourceSDK `e4e7260`），导出 ABI 与官方 `v3.5.2` 一致，无自定义导出。<br><sub><sup>Runtime minimum `3.5.2`. Reproducible candidate builds pin fork `3.5.2@86efb99` (SourceSDK `e4e7260`), with the official `v3.5.2` export ABI and no custom exports.</sup></sub> |
-| **NativeBase** | 运行最低版本 `0.7.0`，默认打包配对 `0.7.1`。Admin 不依赖 FunRounds。<br><sub><sup>Runtime minimum: `0.7.0`; default package pairing: `0.7.1`. Admin does not require FunRounds.</sup></sub> |
+| **NativeBase** | 运行最低版本 `0.7.0`，默认打包配对 `0.7.2`。Admin 不依赖 FunRounds。<br><sub><sup>Runtime minimum: `0.7.0`; default package pairing: `0.7.2`. Admin does not require FunRounds.</sup></sub> |
 | **Permissions** | `permissions >=1.3.1`、`translations >=1.1.0`、`permissions-connector-s2 >=1.0.1` 与 `permissions-storage >=1.0.3`。<br><sub><sup>`permissions >=1.3.1`, `translations >=1.1.0`, `permissions-connector-s2 >=1.0.1`, and `permissions-storage >=1.0.3`.</sup></sub> |
 | **ServerFixes（可选）**<br><sub><sup>ServerFixes (Optional)</sup></sub> | 若启用 `sf_noclip_reset 1`，请使用包含 `Imomoe-ServerFixes-CS2 main@67232f8` 的构建，该提交已合入 noclip 所有权协同。<br><sub><sup>When `sf_noclip_reset 1` is enabled, use a build containing `Imomoe-ServerFixes-CS2 main@67232f8`, which includes noclip ownership support.</sup></sub> |
 | **Chat Prefix（可选）**<br><sub><sup>Chat Prefix (Optional)</sup></sub> | [Imomoe Chat Prefix](https://github.com/Imomoe-Community/Imomoe-Chat-Prefix)（`imomoe_chat_prefix >=0.1.0`）；未安装时规则、帮助与定时公告以原文发送。<br><sub><sup>`imomoe_chat_prefix >=0.1.0`; when absent, rules, help, and scheduled announcements are sent without a prefix.</sup></sub> |
@@ -58,7 +58,7 @@
 
 ```text
 cargo build --release --workspace --locked
-python scripts/package.py --platform windows-x64 --binary target/release/imomoe_admin.dll --archive dist/imomoe-admin-0.4.0-windows-x64.zip
+python scripts/package.py --platform windows-x64 --binary target/release/imomoe_admin.dll --archive dist/imomoe-admin-0.5.1-windows-x64.zip
 ```
 
 #### 权限组件复建 / Rebuild permissions

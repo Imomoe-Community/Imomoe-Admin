@@ -16,6 +16,7 @@
     "report_cooldown",
     "player_only",
     "menu_unavailable",
+    "menu_busy",
     "no_admins",
     "hide_on",
     "hide_off",
@@ -97,6 +98,10 @@
       "minLength": 1
     },
     "menu_unavailable": {
+      "type": "string",
+      "minLength": 1
+    },
+    "menu_busy": {
       "type": "string",
       "minLength": 1
     },

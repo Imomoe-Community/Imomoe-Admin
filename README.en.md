@@ -28,7 +28,7 @@
 | :--- | :--- |
 | **Plugify Host** | `v3.1.0+` with Plugify Rust & Go language modules, PolyHook, Configs, and Translations. |
 | **S2SDK** | Runtime minimum `3.5.2`. Reproducible candidate builds pin fork `3.5.2@86efb99` (SourceSDK `e4e7260`), with the official `v3.5.2` export ABI and no custom exports. |
-| **NativeBase** | Runtime minimum: `0.7.0`; default package pairing: `0.7.1`. Admin does not require FunRounds. |
+| **NativeBase** | Runtime minimum: `0.7.0`; default package pairing: `0.7.2`. Admin does not require FunRounds. |
 | **Permissions** | `permissions >=1.3.1`, `translations >=1.1.0`, `permissions-connector-s2 >=1.0.1`, and `permissions-storage >=1.0.3`. |
 | **ServerFixes (Optional)** | When `sf_noclip_reset 1` is enabled, use a build containing `Imomoe-ServerFixes-CS2 main@67232f8`, which includes noclip ownership support. |
 | **Chat Prefix (Optional)** | [Imomoe Chat Prefix](https://github.com/Imomoe-Community/Imomoe-Chat-Prefix) (`imomoe_chat_prefix >=0.1.0`). When absent, rules, help, and scheduled announcements are sent unprefixed. |
@@ -56,7 +56,7 @@ To build and package only Admin (Windows example):
 
 ```text
 cargo build --release --workspace --locked
-python scripts/package.py --platform windows-x64 --binary target/release/imomoe_admin.dll --archive dist/imomoe-admin-0.4.0-windows-x64.zip
+python scripts/package.py --platform windows-x64 --binary target/release/imomoe_admin.dll --archive dist/imomoe-admin-0.5.1-windows-x64.zip
 ```
 
 ### Usage & Target Resolution

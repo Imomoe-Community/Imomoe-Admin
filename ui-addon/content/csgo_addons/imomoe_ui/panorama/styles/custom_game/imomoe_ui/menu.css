@@ -171,6 +171,20 @@
 	color: #627082FF;
 }
 
+.menu-card.info-view .menu-row.disabled,
+.menu-card.info-view .menu-row.disabled:hover,
+.menu-card.info-view .menu-row.disabled:active
+{
+	background-color: #E2ECFA0D;
+	border-color: #C8D8F01A;
+}
+
+.menu-card.info-view .menu-row.disabled .menu-row-text,
+.menu-card.info-view .menu-row.disabled:hover .menu-row-text
+{
+	color: #DCE5F0FF;
+}
+
 .menu-row.spacer,
 .menu-row.spacer:hover,
 .menu-row.spacer:active
@@ -299,6 +313,7 @@
 {
 	width: 100%;
 	height: 44px;
+	flow-children: right;
 	margin-top: 8px;
 	padding-top: 10px;
 	border-top: 1px solid #C8D8F024;
@@ -306,8 +321,10 @@
 
 .menu-nav
 {
-	width: 31%;
+	width: fill-parent-flow( 1.0 );
 	height: 34px;
+	margin-left: 3px;
+	margin-right: 3px;
 	vertical-align: bottom;
 	border-radius: 8px;
 }
@@ -339,12 +356,8 @@
 	color: #FFFFFFFF;
 }
 
-#Previous { horizontal-align: left; }
-#Next { horizontal-align: center; }
-
 #Close
 {
-	horizontal-align: right;
 	background-color: #D9536226;
 	border-color: #E464745E;
 }

@@ -48,6 +48,9 @@
 				<Button id="Next" class="menu-nav hidden">
 					<Label id="NextText" hittest="false" text="{s:next}" />
 				</Button>
+				<Button id="Back" class="menu-nav hidden">
+					<Label id="BackText" hittest="false" text="{s:back}" />
+				</Button>
 				<Button id="Close" class="menu-nav hidden">
 					<Label id="CloseText" hittest="false" text="{s:close}" />
 				</Button>

@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/untrustedmodders/plugify/refs/tags/v3.1.0/schemas/plugin.schema.json",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "name": "imomoe_native_base",
   "description": "Shared Source 2 engine bridges for Imomoe plugins",
   "author": "Mai Ooizumi",
@@ -20,6 +20,21 @@
     }
   ],
   "methods": [
+    {
+      "name": "HasHudCapture",
+      "funcName": "HasHudCapture",
+      "group": "CustomHud",
+      "description": "On the game thread, returns true if the slot currently holds NativeBase input capture on an active custom HUD or menu.",
+      "paramTypes": [
+        {
+          "name": "slot",
+          "type": "int32"
+        }
+      ],
+      "retType": {
+        "type": "bool"
+      }
+    },
     {
       "name": "RefreshCustomHudMenu",
       "funcName": "RefreshCustomHudMenu",
@@ -81,6 +96,25 @@
         {
           "name": "subtitle",
           "type": "string"
+        }
+      ],
+      "retType": {
+        "type": "bool"
+      }
+    },
+    {
+      "name": "SetCustomHudMenuTimeout",
+      "funcName": "SetCustomHudMenuTimeout",
+      "group": "CustomHud",
+      "description": "On the game thread, configure or clear (<= 0) an idle timeout in seconds for a valid S2SDK menu handle displayed through custom_hud or custom_hud_passive. Displays a 1 Hz countdown suffix, renews on interactive clicks (item, page turn, footer toggle) rather than RefreshCustomHudMenu, and cancels with MenuCancelReason::Timeout when expired.",
+      "paramTypes": [
+        {
+          "name": "menuId",
+          "type": "uint32"
+        },
+        {
+          "name": "timeoutSeconds",
+          "type": "int32"
         }
       ],
       "retType": {

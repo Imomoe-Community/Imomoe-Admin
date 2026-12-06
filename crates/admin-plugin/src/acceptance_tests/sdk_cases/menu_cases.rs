@@ -18,6 +18,7 @@ struct Footer {
 struct Menu {
     title: String,
     subtitle: Option<String>,
+    timeout: Option<i32>,
     handler: MenuHandlerCallback,
     items: Vec<(String, MenuItemStyle)>,
     page_size: i32,
@@ -30,6 +31,8 @@ struct Menu {
 struct SdkMenus {
     available: bool,
     provider_loaded: bool,
+    provider_072: bool,
+    capture_held: [bool; CLIENTS as usize],
     fail_hud: bool,
     reject_display: bool,
     next_id: MenuId,
@@ -58,6 +61,7 @@ unsafe extern "C" fn create(title: &Str, handler: MenuHandlerCallback, kind: &St
             Menu {
                 title: title.as_str().to_owned(),
                 subtitle: None,
+                timeout: None,
                 handler,
                 items: Vec::new(),
                 page_size: 0,
@@ -109,10 +113,36 @@ unsafe extern "C" fn provider_loaded(name: plugify::StrView, constraint: plugify
     let name = unsafe { std::slice::from_raw_parts(name.data, name.size) };
     let constraint = unsafe { std::slice::from_raw_parts(constraint.data, constraint.size) };
     if name == b"imomoe_native_base" {
-        return (constraint == b">=0.7.0" || constraint == b">=0.7.1")
-            && MENUS.with_borrow(|m| m.provider_loaded);
+        return MENUS.with_borrow(|m| {
+            m.provider_loaded
+                && match constraint {
+                    b">=0.7.0" | b">=0.7.1" => true,
+                    b">=0.7.2" => m.provider_072,
+                    _ => false,
+                }
+        });
     }
     true
+}
+
+unsafe extern "C" fn set_timeout(id: MenuId, timeout_seconds: i32) -> bool {
+    MENUS.with_borrow_mut(|m| {
+        let Some(menu) = m.menus.get_mut(&id) else {
+            return false;
+        };
+        menu.timeout = (timeout_seconds > 0).then_some(timeout_seconds);
+        true
+    })
+}
+
+unsafe extern "C" fn has_hud_capture(slot: i32) -> bool {
+    MENUS.with_borrow(|m| {
+        usize::try_from(slot)
+            .ok()
+            .and_then(|idx| m.capture_held.get(idx))
+            .copied()
+            .unwrap_or(false)
+    })
 }
 
 unsafe extern "C" fn set_subtitle(id: MenuId, subtitle: &Str) -> bool {
@@ -288,13 +318,16 @@ fn install() -> Session {
     MENUS.set(SdkMenus {
         available: true,
         provider_loaded: true,
+        provider_072: true,
         ..SdkMenus::default()
     });
     plugify::init_is_loaded(provider_loaded as *const () as usize);
     unsafe {
+        native::__imomoe_native_base_HasHudCapture = Some(has_hud_capture);
         native::__imomoe_native_base_RefreshCustomHudMenu = Some(refresh);
         native::__imomoe_native_base_SetCustomHudMenuToggle = Some(set_toggle);
         native::__imomoe_native_base_SetCustomHudMenuSubtitle = Some(set_subtitle);
+        native::__imomoe_native_base_SetCustomHudMenuTimeout = Some(set_timeout);
         sdk::__s2sdk_IsMenuTypeRegistered = Some(available);
         sdk::__s2sdk_CreateMenu = Some(create);
         sdk::__s2sdk_DestroyMenu = Some(destroy);
@@ -1041,14 +1074,14 @@ fn external_menu_entries_and_subtitle_countdown_work_end_to_end() {
     let handle = id(2);
     assert_ne!(handle, 0);
     assert_eq!(labels(2), ["FunRounds Control"]);
-    assert_eq!(
-        inspect(2, |m| m.subtitle.as_deref().map(str::to_owned)),
-        Some("20s".into())
-    );
+    assert_eq!(inspect(2, |m| m.timeout), Some(20));
+    assert_eq!(inspect(2, |m| m.subtitle.clone()), None);
 
-    // Slot 0 sees built-in categories only (external predicate denies slot 0).
+    // Slot 0 opens on NativeBase 0.7.1 fallback to verify plugin-driven subtitle countdown.
+    MENUS.with_borrow_mut(|m| m.provider_072 = false);
     open_hud();
     assert!(!labels(0).contains(&"FunRounds Control".to_owned()));
+    assert_eq!(inspect(0, |m| m.timeout), None);
     assert_eq!(
         inspect(0, |m| m.subtitle.as_deref().map(str::to_owned)),
         Some("20s".into())
@@ -1059,10 +1092,62 @@ fn external_menu_entries_and_subtitle_countdown_work_end_to_end() {
     assert_eq!(OPENED_SLOT.load(Ordering::Relaxed), 2);
     assert_eq!(id(2), 0);
 
-    // Expiring slot 0's deadline destroys the session cleanly in frame().
+    // Expiring slot 0's deadline in 0.7.1 fallback destroys the session cleanly in frame().
     admin::with_state(|state| admin::menu::expire_session_for_test(state, 0)).unwrap();
     frame();
     assert_eq!(id(0), 0);
     assert!(admin::UnregisterAdminMenuEntry(&Str::from_str("funrounds")));
     assert!(!admin::OpenAdminMenu(2));
+}
+
+#[test]
+fn provider_timeout_and_hud_capture_busy_work_on_0_7_2() {
+    let _session = install();
+    open_hud();
+    let handle = id(0);
+    assert_eq!(inspect(0, |m| m.timeout), Some(20));
+
+    // Plugin-side deadline expiry does not prematurely close a provider-timed session.
+    admin::with_state(|state| admin::menu::expire_session_for_test(state, 0)).unwrap();
+    frame();
+    assert_eq!(id(0), handle);
+
+    // Provider Timeout cancellation cleans up cleanly with no error reply.
+    cancel(0, TIMEOUT);
+    frame();
+    assert_eq!(id(0), 0);
+    assert!(messages().is_empty());
+
+    // Opening while another HUD holds capture emits menu_busy instead of menu_unavailable.
+    MENUS.with_borrow_mut(|m| m.capture_held[0] = true);
+    say(0, "!admin");
+    assert_eq!(id(0), 0);
+    assert_eq!(
+        messages(),
+        [(
+            0,
+            "Another HUD or interactive menu is currently open. Close it before using !admin."
+                .into()
+        )]
+    );
+
+    // Interrupted by another HUD holding capture during page turn also emits menu_busy.
+    MENUS.with_borrow_mut(|m| m.capture_held[0] = false);
+    open_hud();
+    click(0, "Player Commands");
+    MENUS.with_borrow_mut(|m| {
+        m.fail_hud = true;
+        m.capture_held[0] = true;
+    });
+    assert!(unsafe { next_page(0) });
+    frame();
+    assert_eq!(id(0), 0);
+    assert_eq!(
+        messages(),
+        [(
+            0,
+            "Another HUD or interactive menu is currently open. Close it before using !admin."
+                .into()
+        )]
+    );
 }

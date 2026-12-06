@@ -386,6 +386,7 @@ struct Session {
     zh: bool,
     deadline: Instant,
     last_shown_seconds: Option<u32>,
+    provider_timeout: bool,
 }
 
 impl Session {
@@ -400,6 +401,7 @@ impl Session {
             zh,
             deadline: Instant::now() + Duration::from_secs(SECONDS),
             last_shown_seconds: None,
+            provider_timeout: false,
         }
     }
 
@@ -457,6 +459,7 @@ impl Session {
         let now = Instant::now();
         self.reset_deadline(now);
         self.last_shown_seconds = None;
+        self.provider_timeout = false;
         let info = Str::new();
         let built = sdk::SetMenuPagination(id, PAGE_SIZE)
             && sdk::SetMenuExitBackButton(id, self.view.is_back())
@@ -466,7 +469,12 @@ impl Session {
                 sdk::AddMenuItem(id, &info, &Str::from_str(&label), style) == row as i32
             });
         if built {
-            self.push_subtitle(hud, SECONDS as u32);
+            self.provider_timeout = hud
+                .set_timeout
+                .is_some_and(|set_timeout| unsafe { set_timeout(id, SECONDS as i32) });
+            if !self.provider_timeout {
+                self.push_subtitle(hud, SECONDS as u32);
+            }
         }
         // DisplayMenuAtItem would start with an empty prevOffsets stack.
         if built
@@ -492,10 +500,16 @@ impl Session {
             if let Some(hud) = engine::custom_hud_menu() {
                 // Also clear configured extras when display failed before NativeBase opened a HUD.
                 unsafe { (hud.set_toggle)(self.id, &Str::new(), false, None) };
+                if self.provider_timeout
+                    && let Some(set_timeout) = hud.set_timeout
+                {
+                    unsafe { set_timeout(self.id, 0) };
+                }
                 if let Some(set_subtitle) = hud.set_subtitle {
                     unsafe { set_subtitle(self.id, &Str::new()) };
                 }
             }
+            self.provider_timeout = false;
             sdk::DestroyMenu(std::mem::take(&mut self.id));
         }
     }
@@ -679,6 +693,10 @@ pub fn open(state: &mut State, actor: Actor, has_args: bool) -> bool {
         return false;
     }
     state.menus.close(slot);
+    if hud_capture_held(slot) {
+        state.reply(actor, "menu_busy", "");
+        return false;
+    }
     let Some(account) = engine::account(slot) else {
         state.reply(actor, "denied", "");
         return false;
@@ -808,7 +826,9 @@ unsafe extern "C" fn on_toggle(slot: i32, id: sdk::MenuId) {
             session.reset_deadline(now);
             let ok = sdk::SetMenuCloseOnSelect(id, session.sdk_auto_closes(session.close))
                 && engine::custom_hud_menu().is_some_and(|hud| {
-                    session.push_subtitle(hud, SECONDS as u32);
+                    if !session.provider_timeout {
+                        session.push_subtitle(hud, SECONDS as u32);
+                    }
                     session.set_footer(hud) && unsafe { (hud.refresh)(slot, id) }
                 });
             if !ok {
@@ -947,7 +967,7 @@ fn select(
         || (changed_row.is_none_or(|row| session.write_row(row))
             && (!redraw || session.refresh(slot)))
     {
-        if !closed_on_select {
+        if !closed_on_select && !session.provider_timeout {
             session.sync_countdown(now);
         }
         state.menus.sessions.insert(slot, session);
@@ -1144,7 +1164,13 @@ pub fn frame(state: &mut State) -> Vec<PendingExternalOpen> {
             }
             sdk::MenuAction::Cancel if current == 0 && param == INTERRUPTED => {
                 session.destroy();
-                state.reply(Actor::Player(slot), "menu_unavailable", "");
+                let key =
+                    if sdk::IsMenuTypeRegistered(&Str::from_str(HUD)) && hud_capture_held(slot) {
+                        "menu_busy"
+                    } else {
+                        "menu_unavailable"
+                    };
+                state.reply(Actor::Player(slot), key, "");
             }
             _ => session.destroy(),
         }
@@ -1153,7 +1179,7 @@ pub fn frame(state: &mut State) -> Vec<PendingExternalOpen> {
     let now = Instant::now();
     let mut expired = Vec::new();
     for (&slot, session) in &mut state.menus.sessions {
-        if sdk::GetClientMenu(slot) != session.id {
+        if session.provider_timeout || sdk::GetClientMenu(slot) != session.id {
             continue;
         }
         let offset = sdk::GetClientMenuOffset(slot).max(0);
@@ -1170,6 +1196,12 @@ pub fn frame(state: &mut State) -> Vec<PendingExternalOpen> {
     }
 
     pending_opens
+}
+
+fn hud_capture_held(slot: i32) -> bool {
+    engine::custom_hud_menu()
+        .and_then(|hud| hud.has_hud_capture)
+        .is_some_and(|has_capture| unsafe { has_capture(slot) })
 }
 
 #[cfg(test)]

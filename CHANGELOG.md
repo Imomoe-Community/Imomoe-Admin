@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.1] - 2026-12-07
+
+### 简体中文
+
+- 按需探测 NativeBase `0.7.2` 的 `SetCustomHudMenuTimeout` 与 `HasHudCapture`（最低运行依赖仍保持 `>=0.7.0`）：在 `0.7.2+` 上由 NativeBase 驱动 20 秒超时倒计时与交互续期，并在其他 HUD 占住鼠标捕获时提示 `menu_busy` 而非误报 `menu_unavailable`。
+- 默认打包依赖配对更新至 NativeBase `0.7.2`，并在默认 UI Addon 中加入独立 `#Back` 底部按钮与 `.info-view` 样式支持。
+
+### English
+
+- Probed NativeBase `0.7.2` `SetCustomHudMenuTimeout` and `HasHudCapture` when present (preserving `>=0.7.0` compatibility): delegates 20s idle countdown and click renewal to NativeBase and replies with `menu_busy` when another HUD holds capture instead of `menu_unavailable`.
+- Updated default package pairing to NativeBase `0.7.2` and added the dedicated `#Back` footer button and `.info-view` styling in the default UI addon.
+
+---
+
 ## [0.5.0]
 
 ### 简体中文

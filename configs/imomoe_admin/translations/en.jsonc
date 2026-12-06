@@ -13,6 +13,7 @@
   "report_cooldown": "Please wait before reporting again.",
   "player_only": "This command requires a player.",
   "menu_unavailable": "Admin menu unavailable: install NativeBase 0.7.0 or later and mount the custom HUD UI addon. Direct admin commands still work.",
+  "menu_busy": "Another HUD or interactive menu is currently open. Close it before using !admin.",
   "no_admins": "No admins to display.",
   "hide_on": "Anonymous duty enabled.",
   "hide_off": "Anonymous duty disabled.",

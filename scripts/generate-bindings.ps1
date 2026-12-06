@@ -26,7 +26,7 @@ $names = @{
         'SetMenuExitBackButton','SetMenuCloseOnSelect','AddMenuItem','SetMenuItemDisplay','SetMenuItemStyle',
         'DisplayMenu','MenuNextPage','GetClientMenu','GetClientMenuOffset'
     )
-    imomoe_native_base = @('GetClientUserID','ForceRespawnClient','RefreshCustomHudMenu','SetCustomHudMenuToggle','SetCustomHudMenuSubtitle')
+    imomoe_native_base = @('GetClientUserID','ForceRespawnClient','HasHudCapture','RefreshCustomHudMenu','SetCustomHudMenuToggle','SetCustomHudMenuSubtitle','SetCustomHudMenuTimeout')
     permissions = @('HasPermission','CanAffectUser','LoadUser')
 }
 [IO.Directory]::CreateDirectory($bindingRoot) | Out-Null

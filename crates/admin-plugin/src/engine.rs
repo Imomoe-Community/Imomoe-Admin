@@ -221,6 +221,8 @@ pub struct CustomHudMenu {
     pub refresh: native::_RefreshCustomHudMenu,
     pub set_toggle: native::_SetCustomHudMenuToggle,
     pub set_subtitle: Option<native::_SetCustomHudMenuSubtitle>,
+    pub set_timeout: Option<native::_SetCustomHudMenuTimeout>,
+    pub has_hud_capture: Option<native::_HasHudCapture>,
 }
 
 pub fn custom_hud_menu() -> Option<CustomHudMenu> {
@@ -234,12 +236,19 @@ pub fn custom_hud_menu() -> Option<CustomHudMenu> {
     if !plugify::is_loaded(view("imomoe_native_base"), view(">=0.7.0")) {
         return None;
     }
-    let set_subtitle = unsafe { native::__imomoe_native_base_SetCustomHudMenuSubtitle }
-        .filter(|_| plugify::is_loaded(view("imomoe_native_base"), view(">=0.7.1")));
+    let has_071 = plugify::is_loaded(view("imomoe_native_base"), view(">=0.7.1"));
+    let has_072 = plugify::is_loaded(view("imomoe_native_base"), view(">=0.7.2"));
+    let set_subtitle =
+        unsafe { native::__imomoe_native_base_SetCustomHudMenuSubtitle }.filter(|_| has_071);
+    let set_timeout =
+        unsafe { native::__imomoe_native_base_SetCustomHudMenuTimeout }.filter(|_| has_072);
+    let has_hud_capture = unsafe { native::__imomoe_native_base_HasHudCapture }.filter(|_| has_072);
     Some(CustomHudMenu {
         refresh,
         set_toggle,
         set_subtitle,
+        set_timeout,
+        has_hud_capture,
     })
 }
 
