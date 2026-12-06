@@ -17,6 +17,7 @@ struct Footer {
 
 struct Menu {
     title: String,
+    subtitle: Option<String>,
     handler: MenuHandlerCallback,
     items: Vec<(String, MenuItemStyle)>,
     page_size: i32,
@@ -56,6 +57,7 @@ unsafe extern "C" fn create(title: &Str, handler: MenuHandlerCallback, kind: &St
             m.next_id,
             Menu {
                 title: title.as_str().to_owned(),
+                subtitle: None,
                 handler,
                 items: Vec::new(),
                 page_size: 0,
@@ -106,9 +108,22 @@ unsafe extern "C" fn set_label(id: MenuId, row: i32, label: &Str) -> bool {
 unsafe extern "C" fn provider_loaded(name: plugify::StrView, constraint: plugify::StrView) -> bool {
     let name = unsafe { std::slice::from_raw_parts(name.data, name.size) };
     let constraint = unsafe { std::slice::from_raw_parts(constraint.data, constraint.size) };
-    name == b"imomoe_native_base"
-        && constraint == b">=0.7.0"
-        && MENUS.with_borrow(|m| m.provider_loaded)
+    if name == b"imomoe_native_base" {
+        return (constraint == b">=0.7.0" || constraint == b">=0.7.1")
+            && MENUS.with_borrow(|m| m.provider_loaded);
+    }
+    true
+}
+
+unsafe extern "C" fn set_subtitle(id: MenuId, subtitle: &Str) -> bool {
+    MENUS.with_borrow_mut(|m| {
+        let Some(menu) = m.menus.get_mut(&id) else {
+            return false;
+        };
+        let text = subtitle.as_str();
+        menu.subtitle = (!text.is_empty()).then(|| text.to_owned());
+        true
+    })
 }
 
 unsafe extern "C" fn refresh(slot: i32, id: MenuId) -> bool {
@@ -279,6 +294,7 @@ fn install() -> Session {
     unsafe {
         native::__imomoe_native_base_RefreshCustomHudMenu = Some(refresh);
         native::__imomoe_native_base_SetCustomHudMenuToggle = Some(set_toggle);
+        native::__imomoe_native_base_SetCustomHudMenuSubtitle = Some(set_subtitle);
         sdk::__s2sdk_IsMenuTypeRegistered = Some(available);
         sdk::__s2sdk_CreateMenu = Some(create);
         sdk::__s2sdk_DestroyMenu = Some(destroy);
@@ -297,7 +313,9 @@ fn install() -> Session {
 }
 
 fn frame() {
-    admin::with_state(admin::menu::frame).unwrap();
+    for open in admin::with_state(admin::menu::frame).unwrap() {
+        open.run();
+    }
 }
 
 fn inspect<R>(slot: i32, f: impl FnOnce(&Menu) -> R) -> R {
@@ -991,4 +1009,60 @@ fn disconnect_and_kick_disable_original_absolute_rows_on_page_two() {
             1
         );
     });
+}
+
+#[test]
+fn external_menu_entries_and_subtitle_countdown_work_end_to_end() {
+    use std::sync::atomic::{AtomicI32, Ordering};
+    static OPENED_SLOT: AtomicI32 = AtomicI32::new(-1);
+
+    unsafe extern "C" fn allow_slot_two(slot: i32) -> bool {
+        slot == 2
+    }
+    unsafe extern "C" fn on_open(slot: i32) {
+        OPENED_SLOT.store(slot, Ordering::Relaxed);
+        // Re-opening Admin or invoking OpenAdminMenu from callback must not panic on RefCell borrow.
+        assert!(!admin::OpenAdminMenu(-1));
+    }
+
+    let _session = install();
+    OPENED_SLOT.store(-1, Ordering::Relaxed);
+    assert!(admin::RegisterAdminMenuEntry(
+        &Str::from_str("funrounds"),
+        &Str::from_str("funrounds"),
+        &Str::from_str("FunRounds 模式管理"),
+        &Str::from_str("FunRounds Control"),
+        Some(allow_slot_two),
+        Some(on_open),
+    ));
+
+    // Slot 2 has zero built-in admin permissions, yet can open !admin via the external entry.
+    assert!(admin::OpenAdminMenu(2));
+    let handle = id(2);
+    assert_ne!(handle, 0);
+    assert_eq!(labels(2), ["FunRounds Control"]);
+    assert_eq!(
+        inspect(2, |m| m.subtitle.as_deref().map(str::to_owned)),
+        Some("20s".into())
+    );
+
+    // Slot 0 sees built-in categories only (external predicate denies slot 0).
+    open_hud();
+    assert!(!labels(0).contains(&"FunRounds Control".to_owned()));
+    assert_eq!(
+        inspect(0, |m| m.subtitle.as_deref().map(str::to_owned)),
+        Some("20s".into())
+    );
+
+    // Slot 2 clicks the external entry: Admin closes first and then calls on_open outside State borrow.
+    click(2, "FunRounds Control");
+    assert_eq!(OPENED_SLOT.load(Ordering::Relaxed), 2);
+    assert_eq!(id(2), 0);
+
+    // Expiring slot 0's deadline destroys the session cleanly in frame().
+    admin::with_state(|state| admin::menu::expire_session_for_test(state, 0)).unwrap();
+    frame();
+    assert_eq!(id(0), 0);
+    assert!(admin::UnregisterAdminMenuEntry(&Str::from_str("funrounds")));
+    assert!(!admin::OpenAdminMenu(2));
 }

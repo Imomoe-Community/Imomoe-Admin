@@ -56,3 +56,22 @@ pub type _SetCustomHudMenuToggle =
 #[allow(dead_code, non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static mut __imomoe_native_base_SetCustomHudMenuToggle: Option<_SetCustomHudMenuToggle> = None;
+
+/// On the game thread, set or clear an optional subtitle suffix for a valid S2SDK menu handle (appended after the page indicator, for example '1 / 2 · 28s'). An empty subtitle clears the suffix. Updates active custom_hud displays for that menu in place without redrawing rows or changing capture, and clears when the last display closes.
+///
+/// # Arguments
+/// * `menuId` - (uint32)
+/// * `subtitle` - (string)
+#[track_caller]
+#[allow(dead_code, non_snake_case)]
+pub fn SetCustomHudMenuSubtitle(menuId: u32, subtitle: &Str) -> bool {
+    unsafe {
+        __imomoe_native_base_SetCustomHudMenuSubtitle
+            .expect("SetCustomHudMenuSubtitle function was not found")(menuId, subtitle)
+    }
+}
+pub type _SetCustomHudMenuSubtitle = unsafe extern "C" fn(u32, &Str) -> bool;
+#[allow(dead_code, non_upper_case_globals)]
+#[unsafe(no_mangle)]
+pub static mut __imomoe_native_base_SetCustomHudMenuSubtitle: Option<_SetCustomHudMenuSubtitle> =
+    None;

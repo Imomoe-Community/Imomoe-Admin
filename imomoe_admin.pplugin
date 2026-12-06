@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/untrustedmodders/plugify/refs/tags/v3.1.0/schemas/plugin.schema.json",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "name": "imomoe_admin",
   "description": "CS2 server moderation and community commands",
   "entry": "bin/imomoe_admin",
@@ -212,6 +212,58 @@
       "retType": {
         "type": "bool"
       }
+    },
+    {
+      "name": "RegisterAdminMenuEntry",
+      "funcName": "RegisterAdminMenuEntry",
+      "description": "Registers an external category entry in the !admin root menu. Re-registering the same id updates it.",
+      "paramTypes": [
+        { "name": "id", "type": "string", "ref": false },
+        { "name": "ownerPlugin", "type": "string", "ref": false },
+        { "name": "titleZh", "type": "string", "ref": false },
+        { "name": "titleEn", "type": "string", "ref": false },
+        { "name": "canAccess", "type": "function", "prototype": "AdminMenuAccessCallback", "ref": false },
+        { "name": "onOpen", "type": "function", "prototype": "AdminMenuOpenCallback", "ref": false }
+      ],
+      "retType": { "type": "bool" }
+    },
+    {
+      "name": "UnregisterAdminMenuEntry",
+      "funcName": "UnregisterAdminMenuEntry",
+      "description": "Removes an external category entry previously registered in the !admin root menu.",
+      "paramTypes": [
+        { "name": "id", "type": "string", "ref": false }
+      ],
+      "retType": { "type": "bool" }
+    },
+    {
+      "name": "OpenAdminMenu",
+      "funcName": "OpenAdminMenu",
+      "description": "Opens the !admin root menu for an in-game player slot if they have at least one built-in or external entry.",
+      "paramTypes": [
+        { "name": "slot", "type": "int32" }
+      ],
+      "retType": { "type": "bool" }
+    }
+  ],
+  "prototypes": [
+    {
+      "name": "AdminMenuAccessCallback",
+      "funcName": "AdminMenuAccessCallback",
+      "description": "Returns true if the player slot may see and open this external !admin root entry.",
+      "paramTypes": [
+        { "name": "slot", "type": "int32" }
+      ],
+      "retType": { "type": "bool" }
+    },
+    {
+      "name": "AdminMenuOpenCallback",
+      "funcName": "AdminMenuOpenCallback",
+      "description": "Invoked outside Imomoe-Admin's state lock when the player selects an external !admin root entry.",
+      "paramTypes": [
+        { "name": "slot", "type": "int32" }
+      ],
+      "retType": { "type": "void" }
     }
   ],
   "author": "Imomoe Community",

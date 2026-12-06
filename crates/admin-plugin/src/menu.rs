@@ -12,14 +12,96 @@ use std::{
     borrow::Cow,
     cell::RefCell,
     collections::{HashMap, HashSet},
+    panic::{AssertUnwindSafe, catch_unwind},
+    time::{Duration, Instant},
 };
 
 const HUD: &str = "custom_hud";
 const PAGE_SIZE: i32 = 7;
-const SECONDS: i32 = 20;
+const SECONDS: u64 = 20;
 // MenuHandlerCallback carries cancel reasons in an untyped int32 parameter.
 const INTERRUPTED: i32 = 3;
 const EXIT_BACK: i32 = 5;
+
+pub type ExternalAccessCallback = unsafe extern "C" fn(i32) -> bool;
+pub type ExternalOpenCallback = unsafe extern "C" fn(i32);
+
+#[derive(Clone)]
+struct ExternalEntry {
+    id: String,
+    owner_plugin: String,
+    title_zh: String,
+    title_en: String,
+    can_access: ExternalAccessCallback,
+    on_open: ExternalOpenCallback,
+}
+
+pub struct PendingExternalOpen {
+    owner_plugin: String,
+    on_open: ExternalOpenCallback,
+    slot: i32,
+}
+
+impl PendingExternalOpen {
+    pub fn run(self) {
+        if !engine::plugin_loaded(&self.owner_plugin) {
+            return;
+        }
+        let _ = catch_unwind(AssertUnwindSafe(|| unsafe { (self.on_open)(self.slot) }));
+    }
+}
+
+thread_local! {
+    static EXTERNAL_ENTRIES: RefCell<Vec<ExternalEntry>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn register_external(
+    id: &str,
+    owner_plugin: &str,
+    title_zh: &str,
+    title_en: &str,
+    can_access: Option<ExternalAccessCallback>,
+    on_open: Option<ExternalOpenCallback>,
+) -> bool {
+    let (Some(can_access), Some(on_open)) = (can_access, on_open) else {
+        return false;
+    };
+    if id.is_empty() || owner_plugin.is_empty() || title_zh.is_empty() || title_en.is_empty() {
+        return false;
+    }
+    let updated = ExternalEntry {
+        id: id.to_owned(),
+        owner_plugin: owner_plugin.to_owned(),
+        title_zh: title_zh.to_owned(),
+        title_en: title_en.to_owned(),
+        can_access,
+        on_open,
+    };
+    EXTERNAL_ENTRIES.with_borrow_mut(|entries| {
+        entries.retain(|entry| engine::plugin_loaded(&entry.owner_plugin));
+        if let Some(existing) = entries.iter_mut().find(|entry| entry.id == id) {
+            *existing = updated;
+        } else {
+            entries.push(updated);
+        }
+    });
+    true
+}
+
+pub fn unregister_external(id: &str) -> bool {
+    if id.is_empty() {
+        return false;
+    }
+    EXTERNAL_ENTRIES.with_borrow_mut(|entries| {
+        let before = entries.len();
+        entries.retain(|entry| entry.id != id);
+        entries.len() != before
+    })
+}
+
+pub fn clear_external() {
+    EXTERNAL_ENTRIES.with_borrow_mut(Vec::clear);
+}
 
 type Label = (&'static str, &'static str);
 
@@ -167,6 +249,17 @@ impl AdminAction {
     }
 }
 
+#[derive(Clone)]
+enum RootItem {
+    Builtin(Category),
+    Spacer,
+    External {
+        id: String,
+        title_zh: String,
+        title_en: String,
+    },
+}
+
 struct TargetRow {
     player: Player,
     was_active: bool,
@@ -174,7 +267,7 @@ struct TargetRow {
 }
 
 enum View {
-    Categories(Vec<Category>),
+    Categories(Vec<RootItem>),
     Actions(Category, Vec<&'static AdminAction>),
     Targets(Category, &'static AdminAction, Vec<Option<TargetRow>>),
 }
@@ -182,7 +275,7 @@ enum View {
 impl View {
     fn len(&self) -> usize {
         match self {
-            Self::Categories(categories) => categories.len(),
+            Self::Categories(items) => items.len(),
             Self::Actions(_, actions) => actions.len(),
             Self::Targets(_, _, rows) => rows.len(),
         }
@@ -213,9 +306,24 @@ impl View {
     }
 
     fn item(&self, row: usize, zh: bool) -> (Cow<'_, str>, sdk::MenuItemStyle) {
-        use sdk::MenuItemStyle::{Default, Disabled};
+        use sdk::MenuItemStyle::{Default, Disabled, Spacer};
         let label = match self {
-            Self::Categories(categories) => categories[row].label(),
+            Self::Categories(items) => match &items[row] {
+                RootItem::Builtin(category) => category.label(),
+                RootItem::Spacer => return (Cow::Borrowed(""), Spacer),
+                RootItem::External {
+                    title_zh, title_en, ..
+                } => {
+                    return (
+                        Cow::Borrowed(if zh {
+                            title_zh.as_str()
+                        } else {
+                            title_en.as_str()
+                        }),
+                        Default,
+                    );
+                }
+            },
             Self::Actions(_, actions) => actions[row].label,
             Self::Targets(_, action, rows) => {
                 let Some(target) = &rows[row] else {
@@ -261,6 +369,13 @@ struct AccountLocation {
     userid: Option<i32>,
 }
 
+fn remaining_seconds(deadline: Instant, now: Instant) -> Option<u32> {
+    if now >= deadline {
+        return None;
+    }
+    Some(((deadline - now).as_secs_f64().ceil() as u32).max(1))
+}
+
 struct Session {
     view: View,
     offset: i32,
@@ -269,6 +384,8 @@ struct Session {
     account: u64,
     id: sdk::MenuId,
     zh: bool,
+    deadline: Instant,
+    last_shown_seconds: Option<u32>,
 }
 
 impl Session {
@@ -281,7 +398,34 @@ impl Session {
             account,
             id: 0,
             zh,
+            deadline: Instant::now() + Duration::from_secs(SECONDS),
+            last_shown_seconds: None,
         }
+    }
+
+    fn reset_deadline(&mut self, now: Instant) {
+        self.deadline = now + Duration::from_secs(SECONDS);
+    }
+
+    fn push_subtitle(&mut self, hud: engine::CustomHudMenu, secs: u32) {
+        if let Some(set_subtitle) = hud.set_subtitle {
+            let label = format!("{secs}s");
+            if unsafe { set_subtitle(self.id, &Str::from_str(&label)) } {
+                self.last_shown_seconds = Some(secs);
+            }
+        }
+    }
+
+    fn sync_countdown(&mut self, now: Instant) -> bool {
+        let Some(secs) = remaining_seconds(self.deadline, now) else {
+            return false;
+        };
+        if Some(secs) != self.last_shown_seconds
+            && let Some(hud) = engine::custom_hud_menu()
+        {
+            self.push_subtitle(hud, secs);
+        }
+        true
     }
 
     fn closes_after_action(&self, prefer_close: bool) -> bool {
@@ -310,6 +454,9 @@ impl Session {
             return false;
         }
         self.id = id;
+        let now = Instant::now();
+        self.reset_deadline(now);
+        self.last_shown_seconds = None;
         let info = Str::new();
         let built = sdk::SetMenuPagination(id, PAGE_SIZE)
             && sdk::SetMenuExitBackButton(id, self.view.is_back())
@@ -318,10 +465,13 @@ impl Session {
                 let (label, style) = self.view.item(row, self.zh);
                 sdk::AddMenuItem(id, &info, &Str::from_str(&label), style) == row as i32
             });
+        if built {
+            self.push_subtitle(hud, SECONDS as u32);
+        }
         // DisplayMenuAtItem would start with an empty prevOffsets stack.
         if built
             && self.set_footer(hud)
-            && sdk::DisplayMenu(id, slot, SECONDS)
+            && sdk::DisplayMenu(id, slot, 0)
             && sdk::GetClientMenu(slot) == id
             && (0..self.offset / PAGE_SIZE)
                 .all(|_| sdk::MenuNextPage(slot) && sdk::GetClientMenu(slot) == id)
@@ -340,8 +490,11 @@ impl Session {
     fn destroy(&mut self) {
         if self.id != 0 {
             if let Some(hud) = engine::custom_hud_menu() {
-                // Also clear a configured toggle when display failed before NativeBase opened a HUD.
+                // Also clear configured extras when display failed before NativeBase opened a HUD.
                 unsafe { (hud.set_toggle)(self.id, &Str::new(), false, None) };
+                if let Some(set_subtitle) = hud.set_subtitle {
+                    unsafe { set_subtitle(self.id, &Str::new()) };
+                }
             }
             sdk::DestroyMenu(std::mem::take(&mut self.id));
         }
@@ -463,11 +616,13 @@ impl Menus {
     }
 }
 
-fn display(state: &mut State, slot: i32, mut session: Session) {
+fn display(state: &mut State, slot: i32, mut session: Session) -> bool {
     if session.display(slot) {
         state.menus.sessions.insert(slot, session);
+        true
     } else {
         state.reply(Actor::Player(slot), "menu_unavailable", "");
+        false
     }
 }
 
@@ -480,9 +635,9 @@ fn grants(account: u64) -> impl FnMut(&'static str) -> bool {
     }
 }
 
-fn categories(account: u64) -> Vec<Category> {
+fn categories(slot: i32, account: u64) -> Vec<RootItem> {
     let mut allows = grants(account);
-    CATEGORIES
+    let mut items: Vec<RootItem> = CATEGORIES
         .into_iter()
         .filter(|category| {
             category
@@ -490,27 +645,48 @@ fn categories(account: u64) -> Vec<Category> {
                 .iter()
                 .any(|action| action.command(false).permitted_by(&mut allows))
         })
-        .collect()
+        .map(RootItem::Builtin)
+        .collect();
+    let external: Vec<ExternalEntry> = EXTERNAL_ENTRIES.with_borrow_mut(|entries| {
+        entries.retain(|entry| engine::plugin_loaded(&entry.owner_plugin));
+        entries.clone()
+    });
+    let permitted_external: Vec<RootItem> = external
+        .into_iter()
+        .filter(|entry| {
+            catch_unwind(AssertUnwindSafe(|| unsafe { (entry.can_access)(slot) })).unwrap_or(false)
+        })
+        .map(|entry| RootItem::External {
+            id: entry.id,
+            title_zh: entry.title_zh,
+            title_en: entry.title_en,
+        })
+        .collect();
+    if !items.is_empty() && !permitted_external.is_empty() {
+        items.push(RootItem::Spacer);
+    }
+    items.extend(permitted_external);
+    items
 }
 
-pub fn open(state: &mut State, actor: Actor, has_args: bool) {
+pub fn open(state: &mut State, actor: Actor, has_args: bool) -> bool {
     let Actor::Player(slot) = actor else {
         state.reply(actor, "player_only", "");
-        return;
+        return false;
     };
     if has_args {
         state.reply(actor, "usage", "!admin");
-        return;
+        return false;
     }
     state.menus.close(slot);
     let Some(account) = engine::account(slot) else {
         state.reply(actor, "denied", "");
-        return;
+        return false;
     };
-    let categories = categories(account);
+    let categories = categories(slot, account);
     if categories.is_empty() {
         state.reply(actor, "denied", "");
-        return;
+        return false;
     }
     state
         .menus
@@ -526,7 +702,7 @@ pub fn open(state: &mut State, actor: Actor, has_args: bool) {
         state,
         slot,
         Session::new(View::Categories(categories), close, zh, account),
-    );
+    )
 }
 
 fn action_view(account: u64, category: Category) -> View {
@@ -628,11 +804,14 @@ unsafe extern "C" fn on_toggle(slot: i32, id: sdk::MenuId) {
                 .menus
                 .close_preferences
                 .insert(session.account, session.close);
-            if !sdk::SetMenuCloseOnSelect(id, session.sdk_auto_closes(session.close))
-                || !engine::custom_hud_menu().is_some_and(|hud| {
+            let now = Instant::now();
+            session.reset_deadline(now);
+            let ok = sdk::SetMenuCloseOnSelect(id, session.sdk_auto_closes(session.close))
+                && engine::custom_hud_menu().is_some_and(|hud| {
+                    session.push_subtitle(hud, SECONDS as u32);
                     session.set_footer(hud) && unsafe { (hud.refresh)(slot, id) }
-                })
-            {
+                });
+            if !ok {
                 state.menus.close(slot);
                 state.reply(Actor::Player(slot), "menu_unavailable", "");
             }
@@ -656,7 +835,7 @@ fn show_parent(state: &mut State, slot: i32, mut session: Session) {
             }
         }
     }
-    let categories = categories(session.account);
+    let categories = categories(slot, session.account);
     if categories.is_empty() {
         session.destroy();
         state.reply(Actor::Player(slot), "denied", "");
@@ -679,19 +858,43 @@ fn select(
     row: usize,
     prefer_close: bool,
     closed_on_select: bool,
-) {
+) -> Option<PendingExternalOpen> {
     let actor = Actor::Player(slot);
     let mut close = session.closes_after_action(prefer_close);
     let mut changed_row = None;
     match &mut session.view {
-        View::Categories(categories) => {
-            let view = action_view(session.account, categories[row]);
-            if view.len() != 0 {
-                replace_view(state, slot, session, view, 0);
-                return;
+        View::Categories(items) => match items[row].clone() {
+            RootItem::Builtin(category) => {
+                let view = action_view(session.account, category);
+                if view.len() != 0 {
+                    replace_view(state, slot, session, view, 0);
+                    return None;
+                }
+                state.reply(actor, "denied", "");
             }
-            state.reply(actor, "denied", "");
-        }
+            RootItem::Spacer => {}
+            RootItem::External { id, .. } => {
+                let entry = EXTERNAL_ENTRIES.with_borrow_mut(|entries| {
+                    entries.retain(|entry| engine::plugin_loaded(&entry.owner_plugin));
+                    entries.iter().find(|entry| entry.id == id).cloned()
+                });
+                let allowed = entry.as_ref().is_some_and(|entry| {
+                    catch_unwind(AssertUnwindSafe(|| unsafe { (entry.can_access)(slot) }))
+                        .unwrap_or(false)
+                });
+                if let Some(entry) = entry.filter(|_| allowed) {
+                    session.destroy();
+                    return Some(PendingExternalOpen {
+                        owner_plugin: entry.owner_plugin,
+                        on_open: entry.on_open,
+                        slot,
+                    });
+                }
+                state.reply(actor, "denied", "");
+                session.destroy();
+                return None;
+            }
+        },
         View::Actions(Category::Server, actions) => {
             dispatch::run(state, actor, actions[row].command(false), &[]);
         }
@@ -706,7 +909,7 @@ fn select(
                         let view = View::Targets(*category, action, rows);
                         session.parent_action_offset = row as i32 / PAGE_SIZE * PAGE_SIZE;
                         replace_view(state, slot, session, view, 0);
-                        return;
+                        return None;
                     }
                     Err(error) => status_error(state, actor, action, &*error),
                 }
@@ -721,7 +924,7 @@ fn select(
                     // this handle so a delayed click cannot use the new label.
                     session.destroy();
                     display(state, slot, session);
-                    return;
+                    return None;
                 }
                 TargetPick::Refresh => {
                     close = false;
@@ -733,20 +936,26 @@ fn select(
 
     if close || (!closed_on_select && sdk::GetClientMenu(slot) != session.id) {
         session.destroy();
-        return;
+        return None;
     }
     let redraw = changed_row.is_some() || session.view.executes_action();
+    let now = Instant::now();
+    session.reset_deadline(now);
     // The final queued selection already closed this display in the SDK. Keep
     // the session for that selection without writing to or refreshing the HUD.
     if closed_on_select
         || (changed_row.is_none_or(|row| session.write_row(row))
             && (!redraw || session.refresh(slot)))
     {
+        if !closed_on_select {
+            session.sync_countdown(now);
+        }
         state.menus.sessions.insert(slot, session);
     } else {
         session.destroy();
         state.reply(actor, "menu_unavailable", "");
     }
+    None
 }
 
 enum TargetPick {
@@ -860,7 +1069,8 @@ fn status_error(state: &State, actor: Actor, action: &AdminAction, error: &dyn s
     state.reply(actor, "failed", "");
 }
 
-pub fn frame(state: &mut State) {
+pub fn frame(state: &mut State) -> Vec<PendingExternalOpen> {
+    let mut pending_opens = Vec::new();
     let events = MENU_EVENTS.take();
     // The SDK emits Select, End for auto-close and Cancel, End for other
     // closures. Only auto-close leaves earlier selections eligible to run.
@@ -918,14 +1128,16 @@ pub fn frame(state: &mut State) {
         }
         match action {
             sdk::MenuAction::Select if (0..session.view.len() as i32).contains(&param) => {
-                select(
+                if let Some(open) = select(
                     state,
                     slot,
                     session,
                     param as usize,
                     prefer_close,
                     closed_on_select,
-                );
+                ) {
+                    pending_opens.push(open);
+                }
             }
             sdk::MenuAction::Cancel if current == 0 && param == EXIT_BACK => {
                 show_parent(state, slot, session);
@@ -936,5 +1148,33 @@ pub fn frame(state: &mut State) {
             }
             _ => session.destroy(),
         }
+    }
+
+    let now = Instant::now();
+    let mut expired = Vec::new();
+    for (&slot, session) in &mut state.menus.sessions {
+        if sdk::GetClientMenu(slot) != session.id {
+            continue;
+        }
+        let offset = sdk::GetClientMenuOffset(slot).max(0);
+        if offset != session.offset {
+            session.offset = offset;
+            session.reset_deadline(now);
+        }
+        if !session.sync_countdown(now) {
+            expired.push(slot);
+        }
+    }
+    for slot in expired {
+        state.menus.close(slot);
+    }
+
+    pending_opens
+}
+
+#[cfg(test)]
+pub(crate) fn expire_session_for_test(state: &mut State, slot: i32) {
+    if let Some(session) = state.menus.sessions.get_mut(&slot) {
+        session.deadline = Instant::now() - Duration::from_secs(1);
     }
 }

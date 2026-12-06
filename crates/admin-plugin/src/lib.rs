@@ -185,6 +185,7 @@ fn start() -> Result<()> {
 
 fn end() -> Result<()> {
     boundary("end", Err("imomoe_admin end panicked".into()), || {
+        menu::clear_external();
         HOOKS.with_borrow_mut(Hooks::remove);
         if let Some(mut state) = STATE.take() {
             state.clear_map();
@@ -440,12 +441,17 @@ unsafe extern "C" fn on_map_end() {
 
 unsafe extern "C" fn on_frame(simulating: bool, _: bool, _: bool) {
     boundary("frame", (), || {
-        with_state(|state| {
-            menu::frame(state);
+        let pending = with_state(|state| {
+            let pending = menu::frame(state);
             if simulating {
                 state.frame();
             }
-        });
+            pending
+        })
+        .unwrap_or_default();
+        for open in pending {
+            open.run();
+        }
     })
 }
 
@@ -547,6 +553,47 @@ pub extern "C" fn NotifyAdmins(message: &Str) {
 pub extern "C" fn OwnsClientNoclip(slot: i32, pawn_handle: i32) -> bool {
     boundary("noclip ownership", false, || {
         with_state(|state| state.owns_noclip(slot, pawn_handle)).unwrap_or(false)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn RegisterAdminMenuEntry(
+    id: &Str,
+    owner_plugin: &Str,
+    title_zh: &Str,
+    title_en: &Str,
+    can_access: Option<menu::ExternalAccessCallback>,
+    on_open: Option<menu::ExternalOpenCallback>,
+) -> bool {
+    boundary("register external menu", false, || {
+        menu::register_external(
+            id.as_str(),
+            owner_plugin.as_str(),
+            title_zh.as_str(),
+            title_en.as_str(),
+            can_access,
+            on_open,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn UnregisterAdminMenuEntry(id: &Str) -> bool {
+    boundary("unregister external menu", false, || {
+        menu::unregister_external(id.as_str())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn OpenAdminMenu(slot: i32) -> bool {
+    boundary("open admin menu", false, || {
+        with_state(|state| {
+            let Some(actor) = actor(slot) else {
+                return false;
+            };
+            menu::open(state, actor, false)
+        })
+        .unwrap_or(false)
     })
 }
 

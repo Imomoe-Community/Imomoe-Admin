@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.0]
+
+### 简体中文
+
+- 新增通用 `!admin` 外部管理分类扩展接口（`RegisterAdminMenuEntry`、`UnregisterAdminMenuEntry`、`OpenAdminMenu` 及回调原型），供伴随插件按权限向 `!admin` 根目录注入子入口并在状态锁外打开子菜单。
+- 所有 `!admin` 菜单页由插件侧驱动 20 秒超时，并按需探测 NativeBase `0.7.1` 的 `SetCustomHudMenuSubtitle` 实现 1 Hz 实时倒计时（最低依赖仍保持 NativeBase `>=0.7.0`）。
+
+### English
+
+- Added generic external `!admin` category registration exports (`RegisterAdminMenuEntry`, `UnregisterAdminMenuEntry`, `OpenAdminMenu` and callback prototypes) so companion plugins can mount permission-gated root entries and open their menus outside Admin's state lock.
+- Switched `!admin` menu timeouts (20s) to plugin-side tracking with a 1 Hz countdown suffix via NativeBase `0.7.1` `SetCustomHudMenuSubtitle` (retaining `imomoe_native_base >=0.7.0` compatibility).
+
+---
+
 ## [0.4.0]
 
 ### 简体中文

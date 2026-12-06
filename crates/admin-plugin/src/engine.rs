@@ -220,6 +220,7 @@ fn community_chat(mut recipients: impl Iterator<Item = i32>, text: &str) {
 pub struct CustomHudMenu {
     pub refresh: native::_RefreshCustomHudMenu,
     pub set_toggle: native::_SetCustomHudMenuToggle,
+    pub set_subtitle: Option<native::_SetCustomHudMenuSubtitle>,
 }
 
 pub fn custom_hud_menu() -> Option<CustomHudMenu> {
@@ -230,10 +231,32 @@ pub fn custom_hud_menu() -> Option<CustomHudMenu> {
     let refresh = unsafe { native::__imomoe_native_base_RefreshCustomHudMenu }?;
     let set_toggle = unsafe { native::__imomoe_native_base_SetCustomHudMenuToggle }?;
     // The language module does not clear import slots on provider unload.
-    plugify::is_loaded(view("imomoe_native_base"), view(">=0.7.0")).then_some(CustomHudMenu {
+    if !plugify::is_loaded(view("imomoe_native_base"), view(">=0.7.0")) {
+        return None;
+    }
+    let set_subtitle = unsafe { native::__imomoe_native_base_SetCustomHudMenuSubtitle }
+        .filter(|_| plugify::is_loaded(view("imomoe_native_base"), view(">=0.7.1")));
+    Some(CustomHudMenu {
         refresh,
         set_toggle,
+        set_subtitle,
     })
+}
+
+pub fn plugin_loaded(name: &str) -> bool {
+    #[cfg(test)]
+    {
+        let _ = name;
+        true
+    }
+    #[cfg(not(test))]
+    {
+        let view = |text: &str| StrView {
+            data: text.as_ptr(),
+            size: text.len(),
+        };
+        plugify::is_loaded(view(name), view(""))
+    }
 }
 
 pub fn require_bindings() -> Result<(), Box<dyn std::error::Error>> {
