@@ -693,7 +693,7 @@ pub fn open(state: &mut State, actor: Actor, has_args: bool) -> bool {
         return false;
     }
     state.menus.close(slot);
-    if hud_capture_held(slot) {
+    if non_menu_hud_capture_held(slot) {
         state.reply(actor, "menu_busy", "");
         return false;
     }
@@ -1202,6 +1202,10 @@ fn hud_capture_held(slot: i32) -> bool {
     engine::custom_hud_menu()
         .and_then(|hud| hud.has_hud_capture)
         .is_some_and(|has_capture| unsafe { has_capture(slot) })
+}
+
+fn non_menu_hud_capture_held(slot: i32) -> bool {
+    hud_capture_held(slot) && sdk::GetClientMenu(slot) == 0
 }
 
 #[cfg(test)]

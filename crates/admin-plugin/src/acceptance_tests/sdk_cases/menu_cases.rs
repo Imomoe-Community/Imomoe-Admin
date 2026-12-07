@@ -1150,4 +1150,41 @@ fn provider_timeout_and_hud_capture_busy_work_on_0_7_2() {
                 .into()
         )]
     );
+
+    // An external S2SDK menu holding HUD capture can be replaced symmetrically by !admin.
+    unsafe extern "C" fn external_handler(_: MenuId, _: MenuAction, _: i32, _: i32) {}
+    let external_id = MENUS.with_borrow_mut(|m| {
+        m.next_id += 1;
+        let ext = m.next_id;
+        m.menus.insert(
+            ext,
+            Menu {
+                title: "External".into(),
+                subtitle: None,
+                timeout: None,
+                handler: external_handler,
+                items: vec![("Entry".into(), MenuItemStyle::Default)],
+                page_size: 7,
+                back: false,
+                close: true,
+                footer: None,
+            },
+        );
+        m.active[0] = ext;
+        m.capture_held[0] = true;
+        m.active[2] = ext;
+        m.capture_held[2] = true;
+        ext
+    });
+
+    // Unauthorized caller receives denied without disturbing the active external menu.
+    say(2, "!admin");
+    assert_eq!(id(2), external_id);
+    assert_eq!(messages(), [(2, "Permission denied.".into())]);
+
+    // Authorized caller replaces the external menu with !admin without menu_busy.
+    say(0, "!admin");
+    assert_ne!(id(0), 0);
+    assert_ne!(id(0), external_id);
+    assert!(messages().is_empty());
 }
