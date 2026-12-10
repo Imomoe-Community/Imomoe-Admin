@@ -39,6 +39,7 @@ struct World {
     blocked_target: Option<u64>,
     kicks: Vec<(i32, Reason, String)>,
     voice: [[ListenOverride; ROSTER_CLIENTS]; ROSTER_CLIENTS],
+    cvar_flag_checks: Vec<u64>,
     cvar_reads: Vec<u64>,
     cvar_writes: Vec<(u64, String)>,
     freezetime: String,
@@ -180,13 +181,14 @@ unsafe extern "C" fn immunity(actor: u64, target: u64) -> perm::Status {
 }
 unsafe extern "C" fn find_cvar(name: &Str) -> u64 {
     match name.as_str() {
-        "mp_freezetime" => 1,
+        "mp_freezetime" => 0,
         "example_cheat" => 2,
         "mp_roundtime" => 3,
-        _ => 0,
+        _ => u64::from(u16::MAX),
     }
 }
 unsafe extern "C" fn cvar_flag(handle: u64, flag: i64) -> bool {
+    world(|w| w.cvar_flag_checks.push(handle));
     handle == 2 && flag == sdk::ConVarFlag::Cheat as i64
 }
 unsafe extern "C" fn get_cvar(handle: u64) -> Str {
@@ -264,6 +266,7 @@ impl Session {
             blocked_target: None,
             kicks: Vec::new(),
             voice: [[ListenOverride::Default; ROSTER_CLIENTS]; ROSTER_CLIENTS],
+            cvar_flag_checks: Vec::new(),
             cvar_reads: Vec::new(),
             cvar_writes: Vec::new(),
             freezetime: "5".into(),
@@ -545,8 +548,37 @@ fn cvar_reads_writes_and_restore_are_limited_to_safe_allowlisted_handles() {
         ]
     );
     world(|w| {
-        assert_eq!(w.cvar_reads, [1, 1, 1]);
-        assert_eq!(w.cvar_writes, [(1, "11".into()), (1, "5".into())]);
+        assert_eq!(w.cvar_reads, [0, 0, 0]);
+        assert_eq!(w.cvar_writes, [(0, "11".into()), (0, "5".into())]);
+    });
+}
+
+#[test]
+fn missing_allowlisted_cvar_is_denied_before_using_the_handle() {
+    let _session = Session::start();
+    admin::with_state(|state| {
+        state
+            .config
+            .admin
+            .cvar_allowlist
+            .insert("missing_cvar".into());
+    });
+    run(Actor::Console, "imomoe_cvar missing_cvar");
+    run(Actor::Console, "imomoe_cvar missing_cvar 99");
+    assert_eq!(
+        messages(),
+        vec![
+            (
+                -1,
+                "That ConVar is not available through this command.".into()
+            );
+            2
+        ]
+    );
+    world(|w| {
+        assert!(w.cvar_flag_checks.is_empty());
+        assert!(w.cvar_reads.is_empty());
+        assert!(w.cvar_writes.is_empty());
     });
 }
 

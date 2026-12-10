@@ -389,7 +389,8 @@ fn dispatch(
                 return Ok(());
             }
             let handle = sdk::FindConVar(&Str::from_str(&name));
-            if handle == 0
+            // SourceSDK ConVarRef stores its access index in the low 16 bits.
+            if (handle as u16) == u16::MAX
                 || [
                     sdk::ConVarFlag::Protected,
                     sdk::ConVarFlag::Unlogged,
