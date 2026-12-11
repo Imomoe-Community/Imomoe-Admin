@@ -6,19 +6,25 @@ def enum_values(enum):
     return {item["name"]: item["value"] for item in enum["values"]}
 
 
-def signature(method):
-    def kind(part):
-        prototype, enum = part.get("prototype"), part.get("enum")
-        if isinstance(prototype, dict):
-            prototype = (prototype["name"], signature(prototype))
-        if isinstance(enum, dict):
-            enum = (enum["name"], enum_values(enum))
-        return part["type"], bool(part.get("ref")), prototype, enum
+def type_signature(part):
+    prototype = part.get("prototype")
+    if isinstance(prototype, dict):
+        name = prototype.get("name") or prototype["funcName"]
+        prototype = (name, signature(prototype))
+    enum = part.get("enum")
+    if isinstance(enum, dict):
+        enum = (enum["name"], enum_values(enum))
+    return part["type"], bool(part.get("ref")), prototype, enum
 
+
+def signature(method):
+    export = method["funcName"] if "funcName" in method else method["name"]
     return (
-        method.get("funcName", method["name"]),
-        method.get("callConv"), method.get("varIndex", 255),
-        kind(method["retType"]), tuple(map(kind, method.get("paramTypes", []))),
+        export,
+        method.get("callConv"),
+        method.get("varIndex", 255),
+        type_signature(method["retType"]),
+        tuple(map(type_signature, method.get("paramTypes", []))),
     )
 
 

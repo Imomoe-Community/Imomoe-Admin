@@ -137,6 +137,7 @@ fn mute_only_changes_the_sender_and_restores_owned_voice_overrides() {
                 "test mute",
             )
             .unwrap();
+        state.sync_voice().unwrap();
     };
     apply(&mut state);
     assert!(state.has(0, Kind::Mute).unwrap());
@@ -150,6 +151,7 @@ fn mute_only_changes_the_sender_and_restores_owned_voice_overrides() {
             .unwrap(),
         1
     );
+    state.sync_voice().unwrap();
     assert!(!state.has(0, Kind::Mute).unwrap());
     assert_eq!(sdk::GetClientListening(1, 0), Hear);
     assert_eq!(sdk::GetClientListening(2, 0), Mute);

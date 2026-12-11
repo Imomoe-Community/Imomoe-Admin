@@ -1001,17 +1001,21 @@ fn select_target(
         state.reply(actor, "not_found", "");
         return after_action;
     };
-    if !dispatch::authorized(actor, action.command(target.was_active)) {
+    let cmd = action.command(target.was_active);
+    if !dispatch::authorized(actor, cmd) {
         state.reply(actor, "denied", "");
         return after_action;
     }
 
+    let Some(player) = engine::selected_player(&target.player) else {
+        state.reply(actor, "not_found", "");
+        if action.toggle.is_none() && close {
+            return after_action;
+        }
+        *row = None;
+        return TargetPick::Refresh;
+    };
     if action.toggle.is_some() {
-        let Some(player) = engine::selected_player(&target.player) else {
-            state.reply(actor, "not_found", "");
-            *row = None;
-            return TargetPick::Refresh;
-        };
         match action.active(state, &player) {
             Ok(active) if active != target.was_active => {
                 let zh = is_chinese(engine::phrase_language(actor).as_str());
@@ -1036,12 +1040,7 @@ fn select_target(
         }
     }
 
-    dispatch::run_menu(
-        state,
-        actor,
-        action.command(target.was_active),
-        &target.player,
-    );
+    dispatch::run_menu(state, actor, cmd, &player);
     if close {
         return TargetPick::Close;
     }

@@ -176,25 +176,18 @@ impl State {
             })
             .collect();
         self.store.mutate(Mutation::Apply(&rows), time)?;
-        if kinds.contains(&Kind::Mute) {
-            self.sync_voice()?;
-        }
         Ok(rows)
     }
 
     pub fn revoke(&mut self, actor: Actor, id: u64, kinds: &[Kind]) -> Result<usize> {
-        let changed = self.store.mutate(
+        Ok(self.store.mutate(
             Mutation::Revoke {
                 steam_id: id,
                 kinds,
                 actor: engine::actor_id(actor),
             },
             now(),
-        )?;
-        if kinds.contains(&Kind::Mute) {
-            self.sync_voice()?;
-        }
-        Ok(changed)
+        )?)
     }
 
     pub fn has(&self, slot: i32, kind: Kind) -> Result<bool> {
@@ -363,7 +356,7 @@ impl State {
         }
     }
 
-    fn sync_voice(&mut self) -> Result<()> {
+    pub fn sync_voice(&mut self) -> Result<()> {
         let humans: HashMap<_, _> = (0..sdk::GetMaxClients())
             .filter_map(|slot| engine::account(slot).map(|id| (slot, id)))
             .collect();

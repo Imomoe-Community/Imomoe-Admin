@@ -39,6 +39,7 @@ struct World {
     blocked_target: Option<u64>,
     kicks: Vec<(i32, Reason, String)>,
     voice: [[ListenOverride; ROSTER_CLIENTS]; ROSTER_CLIENTS],
+    voice_reads: Vec<(i32, i32)>,
     cvar_flag_checks: Vec<u64>,
     cvar_reads: Vec<u64>,
     cvar_writes: Vec<(u64, String)>,
@@ -142,11 +143,15 @@ unsafe extern "C" fn chat(slot: i32, message: &Str) {
 unsafe extern "C" fn console(message: &Str) {
     unsafe { chat(-1, message) };
 }
+unsafe extern "C" fn log(_: plugify::StrView, _: plugify::Severity, _: &plugify::SourceLocation) {}
 unsafe extern "C" fn kick(slot: i32, reason: Reason, message: &Str) {
     world(|w| w.kicks.push((slot, reason, message.as_str().into())));
 }
 unsafe extern "C" fn listen(receiver: i32, sender: i32) -> ListenOverride {
-    world(|w| w.voice[receiver as usize][sender as usize])
+    world(|w| {
+        w.voice_reads.push((receiver, sender));
+        w.voice[receiver as usize][sender as usize]
+    })
 }
 unsafe extern "C" fn set_listen(receiver: i32, sender: i32, value: ListenOverride) {
     world(|w| w.voice[receiver as usize][sender as usize] = value);
@@ -244,12 +249,24 @@ struct Session {
 impl Session {
     fn start() -> Self {
         let bindings = PLAYER_BINDINGS.lock().unwrap();
-        static STRINGS: Once = Once::new();
-        STRINGS.call_once(|| {
+        static HOST: Once = Once::new();
+        HOST.call_once(|| {
             string::init_construct_string(construct as *const () as usize);
             string::init_destroy_string(destroy as *const () as usize);
             string::init_get_string_data(data as *const () as usize);
             string::init_get_string_length(len as *const () as usize);
+            plugify::init_log(log as *const () as usize);
+            plugify::PLUGIN.get_or_init(|| plugify::PluginInfo {
+                id: 0,
+                name: "imomoe_admin".into(),
+                description: String::new(),
+                version: String::new(),
+                author: String::new(),
+                website: String::new(),
+                license: String::new(),
+                location: String::new(),
+                dependencies: Vec::new(),
+            });
         });
         *WORLD.lock().unwrap() = Some(World {
             messages: Vec::new(),
@@ -266,6 +283,7 @@ impl Session {
             blocked_target: None,
             kicks: Vec::new(),
             voice: [[ListenOverride::Default; ROSTER_CLIENTS]; ROSTER_CLIENTS],
+            voice_reads: Vec::new(),
             cvar_flag_checks: Vec::new(),
             cvar_reads: Vec::new(),
             cvar_writes: Vec::new(),
@@ -390,6 +408,53 @@ fn messages() -> Vec<(i32, String)> {
 
 fn say(slot: i32, text: &str) -> sdk::ResultType {
     admin::handle_say(slot, "say", text)
+}
+
+#[test]
+fn group_mutes_reconcile_voice_once_and_failed_silence_keeps_committed_targets() {
+    let session = Session::start();
+    let voice_reads = || {
+        let mut reads = world(|w| std::mem::take(&mut w.voice_reads));
+        reads.sort_unstable();
+        reads
+    };
+    let human_pairs = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)];
+
+    run(Actor::Console, "imomoe_mute @humans 0");
+    assert_eq!(voice_reads(), human_pairs);
+    for slot in 0..3 {
+        assert!(admin::IsClientMuted(slot) && !admin::IsClientGagged(slot));
+    }
+    assert!(world(|w| {
+        human_pairs
+            .iter()
+            .all(|&(r, s)| w.voice[r as usize][s as usize] == ListenOverride::Mute)
+    }));
+
+    run(Actor::Console, "imomoe_unmute @humans");
+    assert_eq!(voice_reads(), human_pairs);
+    for slot in 0..3 {
+        assert!(!admin::IsClientMuted(slot) && !admin::IsClientGagged(slot));
+    }
+    messages();
+
+    // Fail after the second player's mute INSERT so SQLite must roll it back.
+    let db = rusqlite::Connection::open(session.dir.path().join("data/imomoe_admin.db")).unwrap();
+    db.execute_batch(&format!(
+        "CREATE TRIGGER reject_gag BEFORE INSERT ON punishments
+         WHEN NEW.kind = 'gag' AND NEW.steam_id = {}
+         BEGIN SELECT RAISE(ABORT, 'test write failure'); END;",
+        ACCOUNT + 1,
+    ))
+    .unwrap();
+    run(Actor::Console, "imomoe_silence @humans 0");
+    assert_eq!(voice_reads(), [(1, 0), (2, 0)]);
+    assert!(admin::IsClientMuted(0) && admin::IsClientGagged(0));
+    assert_eq!(world(|w| w.voice[1][0]), ListenOverride::Mute);
+    for slot in [1, 2] {
+        assert!(!admin::IsClientMuted(slot) && !admin::IsClientGagged(slot));
+    }
+    assert!(messages().contains(&(-1, "Operation failed. Check the server log.".into())));
 }
 
 #[test]

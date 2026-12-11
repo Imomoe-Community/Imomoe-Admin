@@ -23,10 +23,9 @@ pub fn authorized(actor: Actor, cmd: &Command) -> bool {
     cmd.permitted_by(|node| engine::allowed(actor, node))
 }
 
-enum Input<'a> {
+enum Input {
     Console,
     Chat,
-    Menu(&'a Player),
 }
 
 pub fn run(state: &mut State, actor: Actor, cmd: &Command, args: &[String]) {
@@ -37,12 +36,14 @@ pub fn run_chat(state: &mut State, actor: Actor, cmd: &Command, args: &[String])
     run_command(state, actor, cmd, args, Input::Chat);
 }
 
+/// Execute a menu click after the handler verifies command access and row identity.
 pub fn run_menu(state: &mut State, actor: Actor, cmd: &Command, target: &Player) {
-    let selector = target.steam_id.map_or_else(
-        || format!("#userid:{}", target.user_id),
-        |id| id.to_string(),
-    );
-    run_command(state, actor, cmd, &[selector], Input::Menu(target));
+    if !menu_target_allowed(state, actor, cmd, target) {
+        state.reply(actor, "blocked", &target.name);
+        return;
+    }
+    let result = dispatch_targets(state, actor, cmd, std::iter::once(target), &[], None);
+    report_failure(state, actor, cmd, result);
 }
 
 fn run_command(state: &mut State, actor: Actor, cmd: &Command, args: &[String], input: Input) {
@@ -51,7 +52,12 @@ fn run_command(state: &mut State, actor: Actor, cmd: &Command, args: &[String], 
         return;
     }
     let args = selector_args(cmd, args);
-    if let Err(error) = dispatch(state, actor, cmd, &args, input) {
+    let result = dispatch(state, actor, cmd, &args, input);
+    report_failure(state, actor, cmd, result);
+}
+
+fn report_failure(state: &State, actor: Actor, cmd: &Command, result: Result<()>) {
+    if let Err(error) = result {
         plugify::error!("imomoe_admin {}: {}", cmd.name, error);
         state.reply(actor, "failed", "");
     }
@@ -184,13 +190,6 @@ fn dispatch(
         Actor::Player(slot) => Some(slot),
         Actor::Console => None,
     };
-    let usage = |state: &State| {
-        state.reply(
-            actor,
-            "usage",
-            &format!("imomoe_{} {}", cmd.name, cmd.usage),
-        )
-    };
     let exact_count = match cmd.name {
         "comms" | "who" | "hide" | "pause" | "unpause" | "reload" | "admins" | "rules" | "help" => {
             Some(0)
@@ -201,14 +200,14 @@ fn dispatch(
         _ => None,
     };
     if exact_count.is_some_and(|count| args.len() != count) {
-        usage(state);
+        usage(state, actor, cmd);
         return Ok(());
     }
     match cmd.name {
         "adminchat" | "report" => {
             let message = engine::clean(&args.join(" "));
             if message.trim().is_empty() {
-                usage(state);
+                usage(state, actor, cmd);
             } else if cmd.name == "adminchat" {
                 let who = player_slot.map_or_else(|| "Console".into(), engine::player_name);
                 state.notify("admin_prefix", &format!("{who}: {message}"));
@@ -326,7 +325,7 @@ fn dispatch(
                 .and_then(|p| (p - 1).checked_mul(8))
                 .filter(|_| args.len() <= 1)
             else {
-                usage(state);
+                usage(state, actor, cmd);
                 return Ok(());
             };
             let rows = state.store.list_bans(state::now(), offset, 8)?;
@@ -367,7 +366,7 @@ fn dispatch(
                             .filter(|delay| (1..=60).contains(delay))
                     });
                     let Some(delay) = delay.filter(|_| args.len() <= 1) else {
-                        usage(state);
+                        usage(state, actor, cmd);
                         return Ok(());
                     };
                     format!("mp_restartgame {delay}")
@@ -380,7 +379,7 @@ fn dispatch(
         }
         "cvar" => {
             if args.is_empty() || args.len() > 2 {
-                usage(state);
+                usage(state, actor, cmd);
                 return Ok(());
             }
             let name = args[0].to_ascii_lowercase();
@@ -419,7 +418,7 @@ fn dispatch(
         }
         "addban" | "unban" => {
             let Some(id) = arg(0).and_then(target::steam_id) else {
-                usage(state);
+                usage(state, actor, cmd);
                 return Ok(());
             };
             if engine::actor_id(actor) == Some(id)
@@ -462,13 +461,10 @@ fn dispatch(
     }
 
     if args.is_empty() {
-        usage(state);
+        usage(state, actor, cmd);
         return Ok(());
     }
-    let players = match input {
-        Input::Menu(target) => engine::selected_player(target).into_iter().collect(),
-        Input::Console | Input::Chat => engine::players(),
-    };
+    let players = engine::players();
     let normalized = if matches!(input, Input::Chat) && cmd.name == "slap" {
         match slap_chat_args(args, &players) {
             Ok(value) => value,
@@ -482,7 +478,6 @@ fn dispatch(
         None
     };
     let args = normalized.as_deref().unwrap_or(args);
-    let arg = |index: usize| args.get(index).map(String::as_str);
     let query = &args[0];
     let targets = select(
         state,
@@ -493,11 +488,59 @@ fn dispatch(
         cmd.multi,
         cmd.name == "goto",
     );
+    let destination = if cmd.name == "tp" {
+        let Some(target) = select(state, actor, cmd, &args[1], &players, false, true)
+            .into_iter()
+            .next()
+        else {
+            return Ok(());
+        };
+        Some(target.slot)
+    } else {
+        None
+    };
+    let connected = targets.into_iter().filter(|p| {
+        engine::online(p.slot)
+            && p.steam_id
+                .is_none_or(|id| engine::account(p.slot) == Some(id))
+    });
+    dispatch_targets(state, actor, cmd, connected, &args[1..], destination)
+}
+
+fn usage(state: &State, actor: Actor, cmd: &Command) {
+    state.reply(
+        actor,
+        "usage",
+        &format!("imomoe_{} {}", cmd.name, cmd.usage),
+    );
+}
+
+fn dispatch_targets<'a>(
+    state: &mut State,
+    actor: Actor,
+    cmd: &Command,
+    targets: impl Iterator<Item = &'a Player>,
+    args: &[String],
+    destination: Option<i32>,
+) -> Result<()> {
+    let player_slot = match actor {
+        Actor::Player(slot) => Some(slot),
+        Actor::Console if matches!(cmd.name, "goto" | "bring") => {
+            state.reply(actor, "player_only", "");
+            return Ok(());
+        }
+        Actor::Console => None,
+    };
+    let kinds = online_punishments(cmd);
+    if !kinds.is_empty() {
+        return dispatch_punishments(state, actor, cmd, targets, args, kinds);
+    }
+    let arg = args.first().map(String::as_str);
     let damage = if cmd.name == "slap" {
-        match arg(1).map_or(Some(0), slap_damage) {
-            Some(damage) if args.len() <= 2 => damage,
+        match arg.map_or(Some(0), slap_damage) {
+            Some(damage) if args.len() <= 1 => damage,
             _ => {
-                usage(state);
+                usage(state, actor, cmd);
                 return Ok(());
             }
         }
@@ -505,133 +548,83 @@ fn dispatch(
         0
     };
     let team = if cmd.name == "team" {
-        match arg(1).map(str::to_ascii_lowercase).as_deref() {
+        match arg.map(str::to_ascii_lowercase).as_deref() {
             Some("t" | "2") => Some(sdk::CSTeam::T),
             Some("ct" | "3") => Some(sdk::CSTeam::CT),
             Some("spec" | "1") => Some(sdk::CSTeam::Spectator),
             _ => {
-                usage(state);
+                usage(state, actor, cmd);
                 return Ok(());
             }
         }
     } else {
         None
     };
-    let destination = match cmd.name {
-        "tp" => select(state, actor, cmd, &args[1], &players, false, true)
-            .first()
-            .map(|p| p.slot),
-        "bring" => player_slot,
-        _ => None,
-    };
-    if cmd.name == "goto" && player_slot.is_none() || cmd.name == "bring" && player_slot.is_none() {
-        state.reply(actor, "player_only", "");
-        return Ok(());
-    }
-    if matches!(cmd.name, "tp" | "bring") && destination.is_none() {
-        return Ok(());
-    }
-
-    let kinds = online_punishments(cmd);
-    let rule = if !kinds.is_empty() && !cmd.name.starts_with("un") {
-        let Some(rule) = punishment_args(state, actor, kinds[0], &args[1..]) else {
-            return Ok(());
-        };
-        Some(rule)
-    } else {
-        None
-    };
     for p in targets {
-        if !engine::online(p.slot)
-            || p.steam_id
-                .is_some_and(|id| engine::account(p.slot) != Some(id))
-        {
-            continue;
-        }
-        let changed = if !kinds.is_empty() {
-            let Some(id) = p.steam_id else {
-                state.reply(actor, "needs_steam", &p.name);
-                continue;
-            };
-            if let Some((duration, reason)) = &rule {
-                let rows = state.apply(actor, id, kinds, *duration, reason)?;
-                if cmd.name == "ban" {
-                    state.disconnect_banned(p.slot, &rows[0]);
+        let changed = match cmd.name {
+            "kick" => {
+                let reason = engine::clean(&args.join(" "));
+                state.cleanup_slot(p.slot);
+                engine::kick(
+                    p.slot,
+                    if reason.is_empty() {
+                        "Kicked by an administrator."
+                    } else {
+                        &reason
+                    },
+                );
+                true
+            }
+            "slay" if p.alive => {
+                state.restore_movement(p.slot);
+                sdk::ForcePlayerSuicide(p.slot, false, true);
+                true
+            }
+            "slap" if p.alive => {
+                if damage != 0 && damage >= sdk::GetClientHealth(p.slot) {
+                    state.restore_movement(p.slot);
+                    sdk::ForcePlayerSuicide(p.slot, false, true);
+                } else {
+                    if damage != 0 {
+                        sdk::SetClientHealth(p.slot, sdk::GetClientHealth(p.slot) - damage);
+                    }
+                    let push = if p.slot % 2 == 0 { 180.0 } else { -180.0 };
+                    sdk::ApplyAbsVelocityImpulseToClient(p.slot, &Vec3::new(push, -push, 280.0));
                 }
                 true
-            } else {
-                state.revoke(actor, id, kinds)? != 0
             }
-        } else {
-            match cmd.name {
-                "kick" => {
-                    let reason = engine::clean(&args[1..].join(" "));
-                    state.cleanup_slot(p.slot);
-                    engine::kick(
+            "team" => {
+                state.restore_movement(p.slot);
+                sdk::ChangeClientTeam(p.slot, team.expect("parsed team"));
+                true
+            }
+            "swap" => match p.team {
+                Team::Terrorist | Team::CounterTerrorist => {
+                    state.restore_movement(p.slot);
+                    sdk::SwitchClientTeam(
                         p.slot,
-                        if reason.is_empty() {
-                            "Kicked by an administrator."
+                        if p.team == Team::Terrorist {
+                            sdk::CSTeam::CT
                         } else {
-                            &reason
+                            sdk::CSTeam::T
                         },
                     );
                     true
                 }
-                "slay" if p.alive => {
-                    state.restore_movement(p.slot);
-                    sdk::ForcePlayerSuicide(p.slot, false, true);
-                    true
-                }
-                "slap" if p.alive => {
-                    if damage != 0 && damage >= sdk::GetClientHealth(p.slot) {
-                        state.restore_movement(p.slot);
-                        sdk::ForcePlayerSuicide(p.slot, false, true);
-                    } else {
-                        if damage != 0 {
-                            sdk::SetClientHealth(p.slot, sdk::GetClientHealth(p.slot) - damage);
-                        }
-                        let push = if p.slot % 2 == 0 { 180.0 } else { -180.0 };
-                        sdk::ApplyAbsVelocityImpulseToClient(
-                            p.slot,
-                            &Vec3::new(push, -push, 280.0),
-                        );
-                    }
-                    true
-                }
-                "team" => {
-                    state.restore_movement(p.slot);
-                    sdk::ChangeClientTeam(p.slot, team.expect("parsed team"));
-                    true
-                }
-                "swap" => match p.team {
-                    Team::Terrorist | Team::CounterTerrorist => {
-                        state.restore_movement(p.slot);
-                        sdk::SwitchClientTeam(
-                            p.slot,
-                            if p.team == Team::Terrorist {
-                                sdk::CSTeam::CT
-                            } else {
-                                sdk::CSTeam::T
-                            },
-                        );
-                        true
-                    }
-                    _ => false,
-                },
-                "respawn"
-                    if !p.alive && matches!(p.team, Team::Terrorist | Team::CounterTerrorist) =>
-                {
-                    state.restore_movement(p.slot);
-                    native::ForceRespawnClient(p.slot);
-                    true
-                }
-                "tp" | "bring" => teleport(p.slot, destination.expect("checked destination")),
-                "goto" => teleport(player_slot.expect("checked player"), p.slot),
-                "freeze" if p.alive => state.set_movement(p.slot, sdk::MoveType::None),
-                "unfreeze" => state.unfreeze(p.slot),
-                "noclip" if p.alive => state.toggle_noclip(p.slot),
                 _ => false,
+            },
+            "respawn" if !p.alive && matches!(p.team, Team::Terrorist | Team::CounterTerrorist) => {
+                state.restore_movement(p.slot);
+                native::ForceRespawnClient(p.slot);
+                true
             }
+            "tp" => teleport(p.slot, destination.expect("checked destination")),
+            "bring" => teleport(p.slot, player_slot.expect("checked player")),
+            "goto" => teleport(player_slot.expect("checked player"), p.slot),
+            "freeze" if p.alive => state.set_movement(p.slot, sdk::MoveType::None),
+            "unfreeze" => state.unfreeze(p.slot),
+            "noclip" if p.alive => state.toggle_noclip(p.slot),
+            _ => false,
         };
         if changed {
             if cmd.name == "respawn" {
@@ -645,6 +638,60 @@ fn dispatch(
         }
     }
     Ok(())
+}
+
+fn dispatch_punishments<'a>(
+    state: &mut State,
+    actor: Actor,
+    cmd: &Command,
+    mut targets: impl Iterator<Item = &'a Player>,
+    args: &[String],
+    kinds: &[Kind],
+) -> Result<()> {
+    let rule = if cmd.name.starts_with("un") {
+        None
+    } else {
+        let Some(rule) = punishment_args(state, actor, kinds[0], args) else {
+            return Ok(());
+        };
+        Some(rule)
+    };
+    let mut outcomes = Vec::new();
+    let result: Result<()> = targets.try_for_each(|p| {
+        let Some(id) = p.steam_id else {
+            state.reply(actor, "needs_steam", &p.name);
+            return Ok(());
+        };
+        let changed = if let Some((duration, reason)) = &rule {
+            let rows = state.apply(actor, id, kinds, *duration, reason)?;
+            if cmd.name == "ban" {
+                state.disconnect_banned(p.slot, &rows[0]);
+            }
+            true
+        } else {
+            state.revoke(actor, id, kinds)? != 0
+        };
+        outcomes.push((p, changed));
+        Ok(())
+    });
+    // A failed write for a later player doesn't roll back an earlier player.
+    if !outcomes.is_empty()
+        && kinds.contains(&Kind::Mute)
+        && let Err(error) = state.sync_voice()
+    {
+        if result.is_err() {
+            plugify::error!("imomoe_admin {} voice refresh: {}", cmd.name, error);
+        }
+        return result.and(Err(error));
+    }
+    for (p, changed) in outcomes {
+        if changed {
+            success(state, actor, cmd.name, &p.name);
+        } else {
+            state.reply(actor, "no_change", &p.name);
+        }
+    }
+    result
 }
 
 fn teleport(from: i32, to: i32) -> bool {
@@ -810,7 +857,15 @@ pub fn imported_apply(
     {
         return false;
     }
-    match state.apply(actor, id, &[kind], duration, &engine::clean(reason)) {
+    let applied = state
+        .apply(actor, id, &[kind], duration, &engine::clean(reason))
+        .and_then(|rows| {
+            if kind == Kind::Mute {
+                state.sync_voice()?;
+            }
+            Ok(rows)
+        });
+    match applied {
         Ok(rows) => {
             let target = engine::player_name(slot);
             if kind == Kind::Ban {
