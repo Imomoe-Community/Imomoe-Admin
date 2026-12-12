@@ -8,7 +8,7 @@
 
 > **文档状态**：一期需求基线；构建与接入入口见 [README](../README.md)。  
 > **仓库与插件**：`Imomoe-Admin`（Plugify 插件名 `imomoe_admin`，见 [`imomoe_admin.pplugin`](../imomoe_admin.pplugin)）。  
-> **定位**：完全独立运行的 CS2 通用服务器管理与基础便民插件，不强依赖 `FunRounds`；未来由 `FunRounds`、`Imomoe-MapManager` 与 `Imomoe-VoteManager` 可选接入本插件及 `plugify-plugin-permissions`。
+> **定位**：独立运行的 CS2 服务器管理与基础便民插件。其他插件可通过导出 API 接入管理功能，权限由 `plugify-plugin-permissions` 提供。
 
 ---
 
@@ -25,8 +25,8 @@ flowchart TD
     Prefix["imomoe_chat_prefix（可选）<br/>（统一聊天前缀）"]
 
     Admin["Imomoe-Admin（本期设计对象）<br/>目标解析 / 执法处罚 / 救场指令 / OP 执勤 / 基础便民 / Admin API"]
-    MapMgr["Imomoe-MapManager（远期独立插件）<br/>!map / !nextmap / !rtv / !nominate / 局末投票 / 工坊图池"]
-    VoteMgr["Imomoe-VoteManager（远期独立插件）<br/>通用互斥投票会话 API + !votekick / !votemute / !vote"]
+    Maps["地图管理（独立扩展）<br/>!map / !nextmap / !rtv / !nominate / 局末投票 / 工坊图池"]
+    Votes["通用投票（独立扩展）<br/>通用互斥投票会话 API + !votekick / !votemute / !vote"]
     FunRounds["FunRounds（独立玩法，未来兼容接入）"]
 
     Admin --> Perms
@@ -35,16 +35,16 @@ flowchart TD
     Admin -.可选前缀.-> Prefix
     Admin -.单所有权协同.-> Fixes
 
-    VoteMgr -.权限/免疫/处罚执行.-> Admin
-    MapMgr -.权限校验.-> Admin
-    MapMgr -.复用投票会话.-> VoteMgr
-    MapMgr --> S2SDK
+    Votes -.权限/免疫/处罚执行.-> Admin
+    Maps -.权限校验.-> Admin
+    Maps -.复用投票会话.-> Votes
+    Maps --> S2SDK
     FunRounds -.可选权限.-> Perms
 ```
 
 #### 远期规划插件分工
-- **`Imomoe-MapManager`**：全权负责地图管理，包括管理员手动换图（`imomoe_map` / `!map`、`imomoe_nextmap` / `!nextmap`）、标准图与工坊图池（`changelevel` / `ds_workshop_changelevel` / `host_workshop_map`）、`!rtv` / `!nominate` / 局末投票与地图冷却。**本期 `Imomoe-Admin` 不包含任何换图命令。**
-- **`Imomoe-VoteManager`**：全权负责通用投票会话引擎（全服互斥投票队列、防刷冷却、比例裁决、对外投票 API），并内置玩家投票踢出/静音（`!votekick`、`!votemute`）及 OP 自定义投票（`!vote`），通过 `Imomoe-Admin` 校验权限/免疫并执行处罚结果。**本期仅作架构留白，暂不实现。**
+- **地图管理扩展**：全权负责地图管理，包括管理员手动换图（`imomoe_map` / `!map`、`imomoe_nextmap` / `!nextmap`）、标准图与工坊图池（`changelevel` / `ds_workshop_changelevel` / `host_workshop_map`）、`!rtv` / `!nominate` / 局末投票与地图冷却。**本期 `Imomoe-Admin` 不包含任何换图命令。**
+- **通用投票扩展**：全权负责通用投票会话引擎（全服互斥投票队列、防刷冷却、比例裁决、对外投票 API），并内置玩家投票踢出/静音（`!votekick`、`!votemute`）及 OP 自定义投票（`!vote`），通过 `Imomoe-Admin` 校验权限/免疫并执行处罚结果。**本期仅作架构留白，暂不实现。**
 
 ---
 
@@ -103,7 +103,7 @@ flowchart TD
 | **对局与安全代理** | `imomoe_restart`<br>`imomoe_pause` / `imomoe_unpause`<br>`imomoe_cvar`<br>`imomoe_reload` | `!restart`<br>`!pause` / `!unpause`<br>`!cvar`<br>`!iareload` | `restart`/`pause` 控制当前对局；`cvar` 仅允许读写 `admin.jsonc` 中配置的安全白名单 ConVar；`reload` 热重载 JSONC 配置与公告。 | `imomoe.admin.match`<br>`imomoe.admin.cvar`<br>`imomoe.admin.reload` |
 | **社区基础便民** | `imomoe_admins`<br>`imomoe_report`<br>`imomoe_rules`<br>`imomoe_help` | `!admins`<br>`!report` / `say @<内容>`<br>`!rules`<br>`!help` | `!admins` 列出在线非隐身 OP；`!report` 与玩家 `say @` 实时转发在线 OP 内聊并记录 `data/reports.log`；定时聊天公告与命令/规则说明支持可选接入 `imomoe_chat_prefix`。 | 公开可用（`!report` 设防刷冷却） |
 
-#### 2.5 对外暴露的 Plugify API（供 `MapManager` / `VoteManager` / 未来 `FunRounds` 调用）
+#### 2.5 对外暴露的 Plugify API（供其他插件调用）
 
 在 `imomoe_admin.pplugin` 中导出跨插件方法：
 - **状态查询**：`IsClientMuted(slot) -> bool`、`IsClientGagged(slot) -> bool`、`IsAdminHidden(slot) -> bool`
@@ -138,7 +138,7 @@ flowchart TD
    - 完成双端构建、单元测试及隔离服[双人客户端验收](ACCEPTANCE.md#最后集中验收真实客户端)。
 2. **Phase 2（分类菜单与鼠标交互）**：Admin 持有 S2SDK 菜单句柄。每级菜单显示前调用 `SetCustomHudMenuToggle`；「选择后关闭」默认取 `menu.close_on_select`（`true`）。偏好按经验证的 Steam 账号保存，换槽后仍有效，连接结束时清除。切换时更新 SDK 的关闭策略，并通过 `RefreshCustomHudMenu` 原位刷新。连续操作保留当前页与行索引，离线目标原位禁用；目标状态与所选行不符时更换 HUD 并提示重新选择，丢弃旧画面的在途点击。死亡不关闭菜单。后端未注册、导出不可用或服务端未挂载 UI 资源时，用本地化聊天提示说明要求，直接管理命令不受影响。
 3. **Phase 3+（独立扩展，按需启动）**：
-   - 先建 `Imomoe-VoteManager`，再建 `Imomoe-MapManager`；
+   - 先提供通用投票会话，再由地图管理扩展复用；
    - FunRounds 已可直接使用 `permissions` 检查管理命令；需要执行管理动作时，再考虑接入 Admin API。
 
 ---
@@ -147,7 +147,7 @@ flowchart TD
 
 > **Status**: Phase 1 requirements baseline; see [README.en.md](../README.en.md) for setup and deployment.  
 > **Plugin Identity**: `imomoe_admin` (see [`imomoe_admin.pplugin`](../imomoe_admin.pplugin)).  
-> **Scope**: Standalone CS2 dedicated-server moderation and community plugin with no hard dependency on `FunRounds`. Future plugins (`FunRounds`, `Imomoe-MapManager`, `Imomoe-VoteManager`) integrate optionally via exported APIs and `plugify-plugin-permissions`.
+> **Scope**: Standalone CS2 server administration. Other plugins can use the exported moderation APIs and check permissions through `plugify-plugin-permissions`.
 
 ---
 
@@ -156,8 +156,8 @@ flowchart TD
 Following SourceMod's small, focused plugin philosophy, the Imomoe CS2 server suite splits responsibilities across loosely coupled Plugify plugins:
 
 - **`Imomoe-Admin` (Phase 1)**: Target resolver, bans/comms/rescue/match moderation, admin duty tools (`!who`, `!hide`, `!a`), public utilities (`!admins`, `!report`, `!rules`, `!help`), and cross-plugin APIs.
-- **`Imomoe-MapManager` (Deferred)**: Manual map changes (`!map`, `!nextmap`), workshop map pools, `!rtv`, `!nominate`, and end-of-map votes. **Not included in Phase 1.**
-- **`Imomoe-VoteManager` (Deferred)**: Exclusive vote session engine (`!votekick`, `!votemute`, `!vote`) delegating permission/immunity checks and enforcement to `Imomoe-Admin`. **Architecture placeholder only in Phase 1.**
+- **Map management (deferred)**: Manual map changes (`!map`, `!nextmap`), workshop map pools, `!rtv`, `!nominate`, and end-of-map votes. **Not included in Phase 1.**
+- **General voting (deferred)**: Exclusive vote session engine (`!votekick`, `!votemute`, `!vote`) delegating permission/immunity checks and enforcement to `Imomoe-Admin`. **Architecture placeholder only in Phase 1.**
 
 ---
 
@@ -223,4 +223,4 @@ Exported in `imomoe_admin.pplugin`:
 
 1. **Phase 1**: Core moderation, `permissions` integration, SQLite/file stores, dual-platform builds, and [two-client live acceptance](ACCEPTANCE.md#final-multi-client-acceptance-checklist). General player menus work independently of Admin.
 2. **Phase 2 (Admin 0.4.0)**: `!admin` opens NativeBase 0.7.0+ `custom_hud` directly. Root categories and actions are permission-filtered. Player and comms actions open a target list; server actions run immediately. Back returns one level. Freeze, noclip, mute, gag and silence show their current state; silence requires both mute and gag permissions. Execution rechecks permission, immunity, self-targeting and connection identity. Every view configures the footer via `SetCustomHudMenuToggle` before display. The checkbox defaults to `menu.close_on_select` (`true`); changes follow the authenticated Steam account across slot moves until its session ends. Clicking updates SDK close behavior and redraws in place via `RefreshCustomHudMenu`. Stay-open preserves pages and row indices and disables departed targets. A stale target state opens a new HUD and asks the admin to select again so delayed clicks cannot apply the opposite action. Death does not close the menu. If the backend, exports or server-mounted UI resources are unavailable, chat explains the requirements and direct commands remain usable.
-3. **Phase 3+**: Standalone `Imomoe-VoteManager` and `Imomoe-MapManager`. FunRounds already checks command permissions directly through `permissions`; using Admin to execute moderation actions remains optional.
+3. **Phase 3+**: Keep voting and map rotation in separate plugins. FunRounds already checks command permissions directly through `permissions`; using Admin to execute moderation actions remains optional.

@@ -1,6 +1,6 @@
 # Imomoe-Admin
 
-Standalone CS2 Plugify server-administration plugin (`imomoe_admin`). Integrates with `plugify-plugin-permissions`, `s2sdk`, `Imomoe-NativeBase-CS2`, and optional `imomoe_chat_prefix`. Keep map voting/rotation in `Imomoe-MapManager` and general voting in `Imomoe-VoteManager`. Read [SPEC](docs/SPEC.md) and [ACCEPTANCE](docs/ACCEPTANCE.md) before changing behavior or ABI contracts.
+Standalone CS2 Plugify server-administration plugin (`imomoe_admin`). Integrates with `plugify-plugin-permissions`, `s2sdk`, `Imomoe-NativeBase-CS2`, and optional `imomoe_chat_prefix`. Keep map rotation and voting in separate plugins. Read [SPEC](docs/SPEC.md) and [ACCEPTANCE](docs/ACCEPTANCE.md) before changing behavior or ABI contracts.
 
 ## Workspace & hygiene
 
