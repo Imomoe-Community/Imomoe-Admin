@@ -1,10 +1,6 @@
 use super::{ACCOUNT, PLAYER_BINDINGS, copy_config, not_in_game};
-use crate::{self as admin, dispatch, engine, permissions as perm, s2sdk as sdk, state::State};
-use imomoe_admin_core::{
-    command::{lookup, words},
-    punishment::Kind,
-    target::Actor,
-};
+use crate::{self as admin, engine, permissions as perm, s2sdk as sdk, state::State};
+use imomoe_admin_core::{command::words, punishment::Kind, target::Actor};
 use plugify::{Str, Vec3, string};
 use std::{
     collections::HashSet,
@@ -393,11 +389,13 @@ fn each_community_broadcast_uses_one_prefix_for_all_recipients() {
 }
 
 fn run(actor: Actor, command: &str) {
-    let args = words(command).unwrap();
-    if let Some(name) = args[0].strip_prefix(['!', '/']) {
-        let cmd = lookup(name, true).unwrap();
-        admin::with_state(|state| dispatch::run_chat(state, actor, cmd, &args[1..])).unwrap();
+    if command.starts_with(['!', '/']) {
+        let Actor::Player(slot) = actor else {
+            panic!("chat fixture requires a player");
+        };
+        assert_eq!(say(slot, command), sdk::ResultType::Stop);
     } else {
+        let args = words(command).unwrap();
         admin::handle_console(actor, args.iter().map(String::as_str));
     }
 }
@@ -508,6 +506,12 @@ fn chat_slap_refuses_ambiguous_boundaries_before_immunity_and_keeps_other_gramma
             .iter()
             .any(|(_, text)| text.starts_with("Usage:"))
     );
+    run(actor, r#"!slap "Player With Spaces"#);
+    assert!(
+        messages()
+            .iter()
+            .any(|(_, text)| text.starts_with("Usage:"))
+    );
     run(Actor::Player(1), "!slap Lead Admin 0");
     assert!(messages().contains(&(1, format!("Not allowed to target: {OP}"))));
     assert!(world(|w| w.slapped.is_empty()));
@@ -575,6 +579,56 @@ fn command_permission_immunity_and_self_apply_before_group_penalties() {
         && text.starts_with("Not allowed to target:")
         && text.contains(OP)
         && text.contains(DEPUTY)));
+}
+
+#[test]
+fn ban_list_pages_hide_expired_rows_and_require_the_ban_permission() {
+    use imomoe_admin_core::punishment::{Mutation, Punishment};
+
+    let _session = Session::start();
+    let now = admin::state::now();
+    let base = ACCOUNT + 100;
+    admin::with_state(|state| {
+        for (index, expires_at) in (0..10).map(|index| (index, (index == 9).then_some(now - 1))) {
+            let row = Punishment {
+                steam_id: base + index,
+                kind: Kind::Ban,
+                actor: None,
+                reason: format!("ban {index}"),
+                created_at: now - 60,
+                expires_at,
+            };
+            state.store.mutate(Mutation::Apply(&[row]), now).unwrap();
+        }
+    })
+    .unwrap();
+
+    assert_eq!(say(2, "!banlist"), sdk::ResultType::Stop);
+    assert_eq!(messages(), [(2, "Permission denied.".into())]);
+    assert_eq!(say(1, "!banlist"), sdk::ResultType::Stop);
+    let first = messages();
+    assert_eq!(first[0], (1, "Active bans · page 1".into()));
+    assert_eq!(
+        first[1..]
+            .iter()
+            .map(|(slot, text)| (
+                *slot,
+                text.split(" · ").next().unwrap().parse::<u64>().unwrap()
+            ))
+            .collect::<Vec<_>>(),
+        (1..=8)
+            .rev()
+            .map(|index| (1, base + index))
+            .collect::<Vec<_>>()
+    );
+    run(Actor::Console, "imomoe_banlist 2");
+    assert_eq!(
+        messages(),
+        [
+            (-1, "Active bans · page 2".into()),
+            (-1, format!("{base} · Permanent · ban 0")),
+        ]
+    );
 }
 
 #[test]

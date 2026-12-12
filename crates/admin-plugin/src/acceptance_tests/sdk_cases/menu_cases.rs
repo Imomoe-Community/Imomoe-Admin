@@ -1096,7 +1096,14 @@ fn external_menu_entries_and_subtitle_countdown_work_end_to_end() {
     admin::with_state(|state| admin::menu::expire_session_for_test(state, 0)).unwrap();
     frame();
     assert_eq!(id(0), 0);
+    assert!(admin::OpenAdminMenu(2));
+    OPENED_SLOT.store(-1, Ordering::Relaxed);
+    assert!(select_row(2, row(2, "FunRounds Control")));
+    assert_eq!(OPENED_SLOT.load(Ordering::Relaxed), -1);
     assert!(admin::UnregisterAdminMenuEntry(&Str::from_str("funrounds")));
+    frame();
+    assert_eq!(OPENED_SLOT.load(Ordering::Relaxed), -1);
+    assert_eq!(id(2), 0);
     assert!(!admin::OpenAdminMenu(2));
 }
 
