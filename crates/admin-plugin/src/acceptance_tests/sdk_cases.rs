@@ -527,6 +527,17 @@ fn chat_slap_refuses_ambiguous_boundaries_before_immunity_and_keeps_other_gramma
 }
 
 #[test]
+fn kick_uses_the_targets_language_when_no_reason_is_given() {
+    let _session = Session::start();
+    world(|w| w.zh_slot = Some(2));
+    run(Actor::Player(0), "!kick #userid:12");
+    assert_eq!(
+        world(|w| std::mem::take(&mut w.kicks)),
+        [(2, Reason::Kicked, "你已被管理员踢出。".into())]
+    );
+}
+
+#[test]
 fn high_risk_commands_reject_groups_and_ambiguity_before_any_penalty() {
     let _session = Session::start();
     for cmd in ["imomoe_ban", "imomoe_kick", "imomoe_noclip"] {

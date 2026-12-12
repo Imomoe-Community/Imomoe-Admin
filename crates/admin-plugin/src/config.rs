@@ -164,7 +164,6 @@ impl Config {
     pub fn phrase<'a>(&'a self, language: &str, key: &'a str) -> &'a str {
         self.translations[usize::from(is_chinese(language))]
             .get(key)
-            .or_else(|| self.translations[0].get(key))
             .map(String::as_str)
             .unwrap_or(key)
     }

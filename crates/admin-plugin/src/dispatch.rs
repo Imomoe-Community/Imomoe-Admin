@@ -568,7 +568,9 @@ fn dispatch_targets<'a>(
                 engine::kick(
                     p.slot,
                     if reason.is_empty() {
-                        "Kicked by an administrator."
+                        state
+                            .config
+                            .phrase(sdk::GetClientLanguageCode(p.slot).as_str(), "kick_reason")
                     } else {
                         &reason
                     },
@@ -781,11 +783,10 @@ fn punishment_args(
         None => (default, args),
     };
     let reason = engine::clean(&remaining.join(" "));
-    let lang = engine::phrase_language(actor);
     let reason = if reason.is_empty() {
         state
             .config
-            .phrase(lang.as_str(), "default_reason")
+            .phrase(engine::phrase_language(actor).as_str(), "default_reason")
             .to_owned()
     } else {
         reason
