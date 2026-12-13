@@ -11,6 +11,9 @@
 *.db-*
 *.sqlite*
 *.log
+*.dmp
+*.mdmp
+*.core
 *.local.jsonc
 *.private.jsonc
 /secrets/
@@ -28,6 +31,6 @@ Thumbs.db
 desktop.ini
 
 # Sensitive runtime configurations and secrets
-/.env
-/.env.*
-!/.env.example
+.env
+.env.*
+!.env.example
