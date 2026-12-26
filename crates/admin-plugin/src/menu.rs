@@ -779,17 +779,19 @@ thread_local! {
 
 unsafe extern "C" fn on_menu(id: sdk::MenuId, action: sdk::MenuAction, slot: i32, param: i32) {
     // SDK callbacks can be synchronous. Dispatch outside that call stack.
-    if action != sdk::MenuAction::Start {
-        MENU_EVENTS.with_borrow_mut(|events| {
-            events.push(MenuEvent {
-                id,
-                action,
-                slot,
-                param,
-                close_at_selection: None,
-            })
-        });
-    }
+    crate::boundary("menu callback", (), || {
+        if action != sdk::MenuAction::Start {
+            MENU_EVENTS.with_borrow_mut(|events| {
+                events.push(MenuEvent {
+                    id,
+                    action,
+                    slot,
+                    param,
+                    close_at_selection: None,
+                })
+            });
+        }
+    });
 }
 
 unsafe extern "C" fn on_toggle(slot: i32, id: sdk::MenuId) {

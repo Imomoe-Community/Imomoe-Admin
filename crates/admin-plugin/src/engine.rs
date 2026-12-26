@@ -185,11 +185,28 @@ pub fn community_broadcast(text: &str) {
     );
 }
 
+fn chat_prefix_loaded() -> bool {
+    #[cfg(test)]
+    {
+        true
+    }
+    #[cfg(not(test))]
+    {
+        let view = |text: &str| StrView {
+            data: text.as_ptr(),
+            size: text.len(),
+        };
+        plugify::is_loaded(view("imomoe_chat_prefix"), view(">=0.1.0"))
+    }
+}
+
 fn community_chat(mut recipients: impl Iterator<Item = i32>, text: &str) {
     let Some(first) = recipients.next() else {
         return;
     };
-    let prefix = unsafe { std::ptr::addr_of!(crate::__imomoe_chat_prefix_GetChatPrefix).read() }
+    let prefix = chat_prefix_loaded()
+        .then(|| unsafe { std::ptr::addr_of!(crate::__imomoe_chat_prefix_GetChatPrefix).read() })
+        .flatten()
         .and_then(|get| {
             let mut prefix = Str::new();
             if !unsafe { get(&mut prefix) } {
