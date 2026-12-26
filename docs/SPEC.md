@@ -27,7 +27,7 @@ flowchart TD
     Admin["Imomoe-Admin（本期设计对象）<br/>目标解析 / 执法处罚 / 救场指令 / OP 执勤 / 基础便民 / Admin API"]
     Maps["地图管理（独立扩展）<br/>!map / !nextmap / !rtv / !nominate / 局末投票 / 工坊图池"]
     Votes["通用投票（独立扩展）<br/>通用互斥投票会话 API + !votekick / !votemute / !vote"]
-    FunRounds["FunRounds（独立玩法，未来兼容接入）"]
+    Gameplay["玩法插件（独立可选接入）"]
 
     Admin --> Perms
     Admin --> S2SDK
@@ -39,7 +39,7 @@ flowchart TD
     Maps -.权限校验.-> Admin
     Maps -.复用投票会话.-> Votes
     Maps --> S2SDK
-    FunRounds -.可选权限.-> Perms
+    Gameplay -.可选权限/菜单扩展.-> Perms
 ```
 
 #### 远期规划插件分工
@@ -111,6 +111,7 @@ flowchart TD
 - **处罚代理**：`KickClient(slot, reason)`、`ApplyBan(actorSlot, targetSlot, minutes, reason)`、`ApplyMute(actorSlot, targetSlot, minutes, reason)`、`ApplyGag(actorSlot, targetSlot, minutes, reason)`
 - **管理通知**：`NotifyAdmins(message)`
 - **ServerFixes 协同**：`OwnsClientNoclip(slot, pawnHandle) -> bool`，只对 Admin 仍持有的完整 pawn handle 返回 true。
+- **外部菜单入口扩展（`0.5.0+`）**：`RegisterAdminMenuEntry`、`UnregisterAdminMenuEntry`、`OpenAdminMenu`，供伴生插件按权限挂载 `!admin` 根目录入口。
 
 ---
 
@@ -120,12 +121,12 @@ flowchart TD
 
 1. **S2SDK（最低 3.5.2）**：[构建锁](../runtime/s2sdk.json)固定验收用的 fork 和 SourceSDK 提交；替换运行时按 Admin 实际使用的接口校验 ABI。`KickClient` 用原生原因码断连，消息用于服务端诊断；`GetClientListening` / `SetClientListening` 读写听者与发言者之间的语音覆盖；`ServerCommand` 执行固定的对局控制命令。
 2. **NativeBase（最低 0.7.0）**：`GetClientUserID` 供 `#userid:` 查找真实引擎 ID；`ForceRespawnClient` 供复活命令使用。打包时用同一份 [NativeBase 绑定清单](../bindings/imomoe_native_base.pplugin) 核验实际依赖包中的命令与 HUD 接口。
-3. **管理菜单（0.4.0）**：`!admin` 直接打开 NativeBase 0.7.0+ 的 `custom_hud`。根菜单按权限显示玩家管理、通信管理、服务器与对局；玩家和通信动作进入目标页，服务器动作直接执行。返回键退回一级。冻结、穿墙、禁麦、禁言、双禁以目标当前状态决定执行或解除，并在名字前标注状态；双禁要求同时有禁麦、禁言权限。执行前复核权限、免疫、自指与连接身份。
+3. **管理菜单（0.4.0+）**：`!admin` 直接打开 NativeBase 0.7.0+ 的 `custom_hud`（在 NativeBase `0.7.2+` 上使用超时倒计时与捕获冲突探测）。根菜单按权限显示玩家管理、通信管理、服务器与对局，以及伴生插件通过 `RegisterAdminMenuEntry` 注册的外部入口；玩家和通信动作进入目标页，服务器动作直接执行。返回键退回一级。冻结、穿墙、禁麦、禁言、双禁以目标当前状态决定执行或解除，并在名字前标注状态；双禁要求同时有禁麦、禁言权限。执行前复核权限、免疫、自指与连接身份。
 
 #### 3.2 与 `Imomoe-ServerFixes-CS2` 的协同约定
 
 1. **禁言（`!gag`）单所有权**：`Imomoe-ServerFixes-CS2` 已持有聊天命令/频率拦截链路，须避免两套插件各自 Hook 同一原生聊天函数造成冲突；同时需放行或正确路由玩家 `say @<举报>` 与 `say_team @<OP内聊>`，防止未授权泄露给普通玩家。
-2. **`!noclip` 与 `ServerFixes` noclip 恢复边界**：`Imomoe-ServerFixes-CS2 main@67232f8` 已合入所有权协同。关闭 `sv_cheats` 时仅豁免 Admin 持有的当前 pawn；Admin 在死亡、断线、换图或卸载时回收。
+2. **`!noclip` 与 `ServerFixes` noclip 恢复边界**：`imomoe_server_fixes >=0.2.0` 已内置 `OwnsClientNoclip` 协同。关闭 `sv_cheats` 时仅豁免 Admin 持有的当前 pawn；Admin 在死亡、断线、换图或卸载时回收。
 3. **`!team` 换队限流**：`imomoe_team` / `imomoe_swap` 走服务端 `SwitchClientTeam` / `ChangeClientTeam`，不受客户端 `jointeam` 冷却限制。
 
 ---
@@ -135,17 +136,16 @@ flowchart TD
 1. **Phase 1（核心上线）**：
    - 使用 NativeBase 的 `GetClientUserID` 和 `ForceRespawnClient`，并与已合入 noclip 所有权支持的 ServerFixes 协同；
    - 建立 `Imomoe-Admin` Rust Core/Adapter 工程，实现 `plugify-plugin-permissions` 接入、目标选择器、`PunishmentStore`（SQLite + 文件降级）、上述全部一期命令与跨插件 API；
-   - 完成双端构建、单元测试及隔离服[双人客户端验收](ACCEPTANCE.md#最后集中验收真实客户端)。
-2. **Phase 2（分类菜单与鼠标交互）**：Admin 持有 S2SDK 菜单句柄。每级菜单显示前调用 `SetCustomHudMenuToggle`；「选择后关闭」默认取 `menu.close_on_select`（`true`）。偏好按经验证的 Steam 账号保存，换槽后仍有效，连接结束时清除。切换时更新 SDK 的关闭策略，并通过 `RefreshCustomHudMenu` 原位刷新。连续操作保留当前页与行索引，离线目标原位禁用；目标状态与所选行不符时更换 HUD 并提示重新选择，丢弃旧画面的在途点击。死亡不关闭菜单。后端未注册、导出不可用或服务端未挂载 UI 资源时，用本地化聊天提示说明要求，直接管理命令不受影响。
-3. **Phase 3+（独立扩展，按需启动）**：
-   - 先提供通用投票会话，再由地图管理扩展复用；
-   - FunRounds 已可直接使用 `permissions` 检查管理命令；需要执行管理动作时，再考虑接入 Admin API。
+   - 完成双端构建、单元测试及双人客户端实测验证。
+2. **Phase 2（分类菜单与扩展，0.4.0–0.5.x）**：Admin 持有 S2SDK 菜单句柄。每级菜单显示前调用 `SetCustomHudMenuToggle`；「选择后关闭」默认取 `menu.close_on_select`（`true`）。偏好按经验证的 Steam 账号保存，换槽后仍有效，连接结束时清除。切换时更新 SDK 的关闭策略，并通过 `RefreshCustomHudMenu` 原位刷新。连续操作保留当前页与行索引，离线目标原位禁用；目标状态与所选行不符时更换 HUD 并提示重新选择，丢弃旧画面的在途点击。死亡不关闭菜单；`0.5.0` 起支持外部插件注册根菜单入口，`0.5.1` 起按需探测 NativeBase `0.7.2` 超时倒计时与捕获冲突接口。后端未注册、导出不可用或服务端未挂载 UI 资源时，用本地化聊天提示说明要求，直接管理命令不受影响。
+3. **Phase 3+（独立扩展）**：
+   - 投票与地图轮换保持在独立插件中维护；其他玩法插件可直接通过 `permissions` 校验命令权限，并按需接入 Admin API。
 
 ---
 
 ## English
 
-> **Status**: Phase 1 requirements baseline; see [README.en.md](../README.en.md) for setup and deployment.  
+> **Status**: Requirements and architecture baseline; see [README.md](../README.md) for setup and deployment.  
 > **Plugin Identity**: `imomoe_admin` (see [`imomoe_admin.pplugin`](../imomoe_admin.pplugin)).  
 > **Scope**: Standalone CS2 server administration. Other plugins can use the exported moderation APIs and check permissions through `plugify-plugin-permissions`.
 
@@ -206,6 +206,7 @@ Exported in `imomoe_admin.pplugin`:
 - `KickClient(slot, reason)`, `ApplyBan(actorSlot, targetSlot, minutes, reason) -> bool`, `ApplyMute(actorSlot, targetSlot, minutes, reason) -> bool`, `ApplyGag(actorSlot, targetSlot, minutes, reason) -> bool`
 - `NotifyAdmins(message)`
 - `OwnsClientNoclip(slot, pawnHandle) -> bool`
+- `RegisterAdminMenuEntry(...) -> bool`, `UnregisterAdminMenuEntry(id) -> bool`, `OpenAdminMenu(slot) -> bool` (`0.5.0+`)
 
 ---
 
@@ -214,13 +215,13 @@ Exported in `imomoe_admin.pplugin`:
 - **S2SDK / NativeBase**: Admin requires S2SDK `>=3.5.2` and NativeBase `>=0.7.0`. Reproducible validation pins the S2SDK fork `3.5.2@86efb99` (SourceSDK `e4e7260`). Packaging checks the actual NativeBase ZIP against the [single consumer descriptor](../bindings/imomoe_native_base.pplugin) for both command and HUD imports.
 - **`Imomoe-ServerFixes-CS2` Cooperation**:
   - Gagging routes through S2SDK command listeners without double-hooking ServerFixes's chat admission hook.
-  - `Imomoe-ServerFixes-CS2 main@67232f8` includes noclip ownership support so `sf_noclip_reset 1` preserves only Admin-owned `noclip` on the active pawn handle.
+  - `imomoe_server_fixes >=0.2.0` integrates `OwnsClientNoclip` so `sf_noclip_reset 1` preserves only Admin-owned `noclip` on the active pawn handle.
   - `imomoe_team` / `imomoe_swap` call server-side `SwitchClientTeam` / `ChangeClientTeam`, bypassing client `jointeam` rate limits.
 
 ---
 
 ### 4. Roadmap
 
-1. **Phase 1**: Core moderation, `permissions` integration, SQLite/file stores, dual-platform builds, and [two-client live acceptance](ACCEPTANCE.md#final-multi-client-acceptance-checklist). General player menus work independently of Admin.
-2. **Phase 2 (Admin 0.4.0)**: `!admin` opens NativeBase 0.7.0+ `custom_hud` directly. Root categories and actions are permission-filtered. Player and comms actions open a target list; server actions run immediately. Back returns one level. Freeze, noclip, mute, gag and silence show their current state; silence requires both mute and gag permissions. Execution rechecks permission, immunity, self-targeting and connection identity. Every view configures the footer via `SetCustomHudMenuToggle` before display. The checkbox defaults to `menu.close_on_select` (`true`); changes follow the authenticated Steam account across slot moves until its session ends. Clicking updates SDK close behavior and redraws in place via `RefreshCustomHudMenu`. Stay-open preserves pages and row indices and disables departed targets. A stale target state opens a new HUD and asks the admin to select again so delayed clicks cannot apply the opposite action. Death does not close the menu. If the backend, exports or server-mounted UI resources are unavailable, chat explains the requirements and direct commands remain usable.
-3. **Phase 3+**: Keep voting and map rotation in separate plugins. FunRounds already checks command permissions directly through `permissions`; using Admin to execute moderation actions remains optional.
+1. **Phase 1**: Core moderation, `permissions` integration, SQLite/file stores, dual-platform builds, and multi-client verification. General player menus work independently of Admin.
+2. **Phase 2 (`0.4.0–0.5.x`)**: `!admin` opens NativeBase `0.7.0+` `custom_hud` directly (probing `0.7.2+` timeout and capture-contention exports when present) and exposes `RegisterAdminMenuEntry` / `UnregisterAdminMenuEntry` / `OpenAdminMenu` for companion plugins. Root categories and actions are permission-filtered. Player and comms actions open a target list; server actions run immediately. Back returns one level. Every view configures the footer via `SetCustomHudMenuToggle` before display (`menu.close_on_select` defaults to `true`; preference follows the authenticated Steam session). Death does not close the menu. If the backend or UI resources are unavailable, chat explains the requirements and direct commands remain usable.
+3. **Phase 3+**: Keep voting and map rotation in separate plugins. Downstream gameplay plugins can check command permissions directly via `permissions` and integrate with Admin APIs optionally.

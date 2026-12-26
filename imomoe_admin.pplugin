@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/untrustedmodders/plugify/refs/tags/v3.1.0/schemas/plugin.schema.json",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "name": "imomoe_admin",
   "description": "CS2 server moderation and community commands",
   "entry": "bin/imomoe_admin",
@@ -268,5 +268,5 @@
   ],
   "author": "Imomoe Community",
   "license": "AGPL-3.0-or-later",
-  "website": "https://github.com/Mai-Ooizumi"
+  "website": "https://github.com/Imomoe-Community/Imomoe-Admin"
 }

@@ -12,39 +12,31 @@ Thank you for contributing to **Imomoe Admin**! Please review these development 
 
 Built with Rust 2024 Edition against [Plugify](https://github.com/untrustedmodders/plugify), [S2SDK](https://github.com/untrustedmodders/plugify-plugin-s2sdk), and `permissions`:
 
-- **Rust 工具链 / Toolchain**：CI 固定使用 `1.100.0`（见 [.github/workflows/ci.yml](.github/workflows/ci.yml)），需包含 `rustfmt` 与 `clippy`：
+- **Rust 工具链 / Toolchain**：CI 固定使用 `1.101.0`（见 [.github/workflows/ci.yml](.github/workflows/ci.yml)），需包含 `rustfmt` 与 `clippy`：
   ```bash
-  rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+  rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy
   ```
 - **PowerShell**：`7.5+`（用于运行配置 Schema 校验与绑定生成脚本 / required for schema validation and binding generation）。
 - **操作系统支持 / Supported OS**：Windows x86_64 MSVC、Linux x86_64 GNU（发布环境建议基于 Steam Runtime Sniper）。
 
 ---
 
-## 2. 质量门禁与本地验证 / Quality Gates
+## 2. Quality Gates & Local Verification / 质量门禁与本地验证
 
-所有提交必须通过以下五项检查 / Every submission must pass all five gates:
+所有提交必须通过 [README](README.md#building--development) 列出的全部六项门禁（含 `menu_schema --check` 与 `validate-config.ps1`）。推送 `main` 和针对 `main` 的 PR 在 Windows/Linux 上运行这些门禁，无需下载共享 ZIP。
 
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
-pwsh -File ./scripts/validate-config.ps1
-cargo build --release --workspace --locked
-```
+Every submission must pass all six gates in [README](README.md#building--development), including `menu_schema --check` and `validate-config.ps1`.
 
-推送 `main` 和以 `main` 为目标的 PR 在 Windows/Linux 运行以上门禁，无需下载共享 ZIP。
-The Windows/Linux gates run on pushes and PRs targeting `main` without downloading the shared ZIPs.
+手动触发打包验证时，默认按 `runtime/nativebase.json` 选取 NativeBase Release；如需指定其他候选（`>=0.7.0`），在 CI 传 `nativebase_package_version`，或在本地运行 `scripts/package.py --dependency-dir <dir> --nativebase-package-version <version>`。
 
-经授权手动运行 CI 时，组包步骤默认从 `runtime/nativebase.json` 选择 NativeBase Release；如选用另一候选，选择 `0.7.0` 或更高版本，并显式传 `nativebase_package_version`。本地相同目录用 `scripts/package.py --dependency-dir <dir> --nativebase-package-version <version>`。两者都按所选版本、Admin 消费 ABI，以及 `runtime/s2sdk.json` 的完整 SDK 来源核验。NativeBase Release 资产仍由选定版本标签确定，只上传 `admin-<platform>.zip`。
-An approved CI run defaults to the NativeBase Release in `runtime/nativebase.json`; for another candidate, set `nativebase_package_version` to `0.7.0` or later. Use `scripts/package.py --dependency-dir <dir> --nativebase-package-version <version>` with the same ZIPs locally. Both paths verify the selected provider version and Admin-consumed ABI, plus the full SDK source identity in `runtime/s2sdk.json`. The release tag selects the NativeBase source; only `admin-<platform>.zip` is uploaded.
+Manual packaging runs select NativeBase from `runtime/nativebase.json` by default; pass `nativebase_package_version` (`>=0.7.0`) in CI or `--nativebase-package-version` to `scripts/package.py` locally.
 
 ---
 
 ## 3. 核心设计与编码规范 / Architecture & Safety Contracts
 
 1. **FFI 边界安全 / FFI Boundary Safety**：
-   - 暴露给引擎或 Plugify 的外部 C ABI 入口（`start`、`end`、命令与事件回调及 9 个导出方法）必须使用 `boundary` / `catch_unwind` 拦截 panic，所有引擎调用只能在游戏主线程执行。
+   - 暴露给引擎或 Plugify 的外部 C ABI 入口（`start`、`end`、命令与事件回调及全部 13 个导出方法）必须使用 `boundary` / `catch_unwind` 拦截 panic，所有引擎调用只能在游戏主线程执行。
    - External C ABI entry points must catch Rust panics with `boundary` / `catch_unwind`, and engine calls must run exclusively on the game thread.
 2. **权限、免疫与生命周期 / Permissions, Immunity & Lifecycle**：
    - 权限与免疫判定直接复用 `permissions`，不在本插件内另存用户或分组数据；模糊昵称命中多名在线玩家时必须拒绝执行。
@@ -64,5 +56,5 @@ An approved CI run defaults to the NativeBase Release in `runtime/nativebase.jso
    Branch from `main` and keep commits focused on a single concern.
 2. 切勿提交私有配置（`*.local.jsonc` / `*.private.jsonc`）、数据库/日志文件、真实 SteamID 或 RCON 密码。
    Never commit private overrides, `.db`/`.log` state, real SteamIDs, or RCON passwords.
-3. 本地五项门禁全部通过后发起 Pull Request，并说明改动动机、影响范围与验证结果。
-   Open a PR after all five local checks pass, summarizing motivation, scope, and verification.
+3. 本地六项门禁全部通过后发起 Pull Request，并说明改动动机、影响范围与验证结果。
+   Open a PR after all six local checks pass, summarizing motivation, scope, and verification.

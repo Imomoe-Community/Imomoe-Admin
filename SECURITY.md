@@ -8,8 +8,8 @@ Security fixes are provided for the latest release and active `main` branch deve
 
 | 版本 / Version | 是否支持 / Supported |
 | :--- | :--- |
-| 0.1.x | :white_check_mark: |
-| < 0.1.0 | :x: |
+| 0.5.x / main | :white_check_mark: |
+| < 0.5.0 | :x: |
 
 ---
 

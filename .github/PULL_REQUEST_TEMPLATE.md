@@ -15,6 +15,7 @@
 - [ ] `cargo fmt --all -- --check` passed
 - [ ] `cargo clippy --workspace --all-targets --locked -- -D warnings` passed
 - [ ] `cargo test --workspace --locked` passed
+- [ ] `cargo run --locked -p imomoe-admin-plugin --example menu_schema -- --check` passed
 - [ ] `pwsh -File ./scripts/validate-config.ps1` passed
 - [ ] `cargo build --release --workspace --locked` passed
 - [ ] Server or human acceptance verified (if runtime behavior changed / 若涉及行为变更)

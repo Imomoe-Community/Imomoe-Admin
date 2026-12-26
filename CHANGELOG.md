@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.2] - 2026-12-26
+
+### 简体中文
+
+- **稳定性与可选依赖热卸载加固**：校验 ConVar 访问索引边界、按收件人语言本地化默认踢人原因、收敛群组禁言核对逻辑；为可选 `imomoe_chat_prefix` 导入补齐 `plugify::is_loaded` 热卸载门控，为 `menu.rs` FFI 回调补齐 `catch_unwind` 边界保护，并统一 Rust `1.101.0` 工具链。
+
+### English
+
+- **Stability & Optional Companion Guard Hardening**: Validated ConVar access indices, localized default kick reasons for recipients, consolidated group-mute reconciliation, gated optional `imomoe_chat_prefix` calls with `plugify::is_loaded`, wrapped `menu.rs` FFI callbacks in `catch_unwind`, and pinned Rust `1.101.0`.
+
 ## [0.5.1] - 2026-12-07
 
 ### 简体中文
